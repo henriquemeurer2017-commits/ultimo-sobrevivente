@@ -707,8 +707,10 @@ class Jogo:
             txt = (txt + "".join(c for c in self.letras if c.isprintable()))[:16]
         self.nick_txt = txt
         self.texto("COLOQUE SEU NOME", (W // 2, 250), self.f_grande, (255, 220, 140), centro=True)
-        self.texto("Ele vai aparecer em cima do seu personagem e quando você zerar o jogo.", (W // 2, 296),
+        self.texto("Ele aparece em cima do seu personagem e seus amigos te acham por ele.", (W // 2, 290),
                    self.f_peq, (210, 200, 190), centro=True)
+        self.texto("ATENÇÃO: escolha com cuidado! Depois de criado, NÃO dá para trocar o nome.", (W // 2, 312),
+                   self.f_peq, (255, 200, 110), centro=True)
         campo = pygame.Rect(W // 2 - 260, 330, 520, 64)
         pygame.draw.rect(self.tela, (20, 18, 18), campo, border_radius=10)
         pygame.draw.rect(self.tela, (220, 170, 90), campo, 3, border_radius=10)
@@ -761,6 +763,12 @@ class Jogo:
                 self.nome_em_uso = None
                 self.nick_txt = None
                 self.estado = "menu"
+            elif ok and isinstance(r, str) and r.startswith("ja_tem:"):  # cada pessoa so tem UM nome
+                self.recorde["nick"] = self.recorde["nick_ok"] = r[7:]
+                self.gravar_recorde()
+                self.nome_em_uso = None
+                self.nick_txt = None
+                self.estado = "menu"
             elif ok and r == "em_uso":
                 self.nick_erro = (txt, f"O nome \"{txt}\" já está sendo usado por outra pessoa. Escolha outro.")
             elif ok and r == "tamanho":
@@ -789,6 +797,10 @@ class Jogo:
             def reg(ok, r):
                 if ok and r == "ok":
                     self.recorde["nick_ok"] = nick
+                    self.gravar_recorde()
+                    self.t_amigos = 0
+                elif ok and isinstance(r, str) and r.startswith("ja_tem:"):  # este aparelho ja tem outro nome
+                    self.recorde["nick"] = self.recorde["nick_ok"] = r[7:]
                     self.gravar_recorde()
                     self.t_amigos = 0
                 elif ok and r == "em_uso":
@@ -947,11 +959,12 @@ class Jogo:
             self.estado = "amigos"
             self.t_amigos = 0
             return
-        y += 64
-        if self.botao("Trocar meu nome", W // 2, y):
-            self.nick_txt = self.nick()
-            self.estado = "nome"
-            return
+        if not self.recorde.get("nick_ok"):  # depois que o nome fica registrado, nao da mais para trocar
+            y += 64
+            if self.botao("Trocar meu nome", W // 2, y):
+                self.nick_txt = self.nick()
+                self.estado = "nome"
+                return
         y += 64
         if self.botao("Sair", W // 2, y):
             self.sair()
