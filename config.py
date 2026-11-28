@@ -209,6 +209,7 @@ MOEDAS_ZERAR_CAP2 = 18
 # Facil: 3 capitulos · Medio: 5 · Dificil: 8. Os capitulos sao iguais em todo modo;
 # cada um e um LUGAR diferente, mais dificil, e tem um ZUMBI NOVO.
 CAPITULOS_MODO = {"facil": 3, "medio": 5, "dificil": 8}
+MAX_GRUPO = 6   # jogar junto: no maximo 6 pessoas no mesmo mundo
 CAPITULOS = {
     1: dict(nome="O Começo", cor=(140, 230, 150), mult=None, soma=None, zumbi=None, moedas=6,
             desc="", luz=""),

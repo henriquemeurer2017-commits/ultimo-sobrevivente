@@ -261,6 +261,9 @@ class Jogo:
             self.recorde["chave"] = ON.nova_chave()
             self.gravar_recorde()
         self.amigos = None          # resposta do servidor: amigos, pedidos recebidos e enviados
+        self.grupo = ON.Grupo(ligado="--teste" not in sys.argv)   # jogar junto (canal ao vivo, so no site)
+        self.outros = {}            # os amigos que estao no mesmo mundo: nome -> posicao, arma, vida...
+        self.t_pos = 0.0
         self.t_amigos = 0.0
         self.recusados = set()      # convites que voce fechou nesta vez
         # o modo dono agora vale so por mundo; moedas de dono nao contam fora do mundo dele
@@ -357,6 +360,7 @@ class Jogo:
         self.online.atualizar()
         if not piloto:
             self.cuidar_online(dt)
+            self.cuidar_grupo(dt)
             self.desenhar_convite()
         pygame.display.flip()
 
@@ -811,6 +815,9 @@ class Jogo:
         def lista(ok, r):
             if ok and isinstance(r, dict) and "amigos" in r:
                 self.amigos = r
+            elif ok and isinstance(r, dict) and r.get("erro") == "sem_nome":  # o servidor nao conhece: registra de novo
+                self.recorde.pop("nick_ok", None)
+                self.t_amigos = 0
         self.online.chamar("meus_amigos", {"p_chave": self.recorde["chave"]}, lista)
         rec = self.recorde
         meu = (rec.get("dias", 0), rec.get("zumbis", 0), rec.get("resgates", 0))
@@ -824,6 +831,24 @@ class Jogo:
     def desenhar_convite(self):
         """Pedido de amizade: aparece em cima da tela. E so clicar (ou tocar) em Aceitar."""
         if self.estado not in ("menu", "mundos", "jogo", "amigos") or not self.amigos:
+            return
+        convites = [c for c in self.amigos.get("convites", []) if ("jogo", c.get("de")) not in self.recusados
+                    and c.get("de", "").lower() != (self.__dict__.get("sala_grupo") or "").lower()]
+        if convites:
+            cv = convites[0]
+            caixa = pygame.Rect(W // 2 - 380, 10, 760, 64)
+            self.painel(caixa, 240)
+            pygame.draw.rect(self.tela, (120, 200, 255), caixa, 2, border_radius=10)
+            self.texto(f"{cv['de']} te chamou para JOGAR JUNTO!", (caixa.x + 20, caixa.y + 18), self.f_med, (190, 230, 255))
+            if self.botao_peq("Entrar", pygame.Rect(caixa.right - 270, caixa.y + 10, 120, 44), (40, 110, 60)):
+                self.recusados.add(("jogo", cv["de"]))
+                self.click = False
+                self.entrar_no_mundo_do_amigo(cv)
+            if self.botao_peq("Agora não", pygame.Rect(caixa.right - 144, caixa.y + 10, 130, 44), (90, 40, 34)):
+                self.recusados.add(("jogo", cv["de"]))
+                self.online.chamar("apagar_convite", {"p_chave": self.recorde["chave"], "p_de": cv["de"]},
+                                   lambda ok, r: None)
+                self.click = False
             return
         pedidos = [d for d in self.amigos.get("pedidos", []) if d not in self.recusados]
         if not pedidos:
@@ -939,6 +964,10 @@ class Jogo:
             pygame.draw.circle(self.tela, (60, 230, 90) if am.get("online") else (90, 90, 90), (W // 2 - 112, y + 17), 6)
             self.texto(am.get("nick", ""), (W // 2 - 98, y + 8), self.f_peq,
                        (235, 235, 235) if am.get("online") else (170, 170, 170))
+            if self.mundo is not None and self.__dict__.get("amigos_volta") and am.get("online"):
+                if self.botao_peq("Chamar", pygame.Rect(W // 2 + 40, y + 2, 78, 32), (40, 80, 120)):
+                    self.convidar_amigo(am.get("nick", ""))
+                    self.click = False
         if a.get("amigos"):
             self.texto("verde = jogando agora", (W // 2, 594), self.f_peq, (150, 200, 150), centro=True)
         for i, para in enumerate(a.get("enviados", [])[:6]):
@@ -952,7 +981,97 @@ class Jogo:
             self.desenhar_perfil()
             return
         if self.botao("Voltar", W // 2, 662, w=260):
-            self.estado = "menu"
+            self.estado = self.__dict__.get("amigos_volta") or "menu"
+            self.amigos_volta = None
+
+    def outros_aqui(self):
+        """Os amigos que estao no MESMO mundo e capitulo que voce."""
+        if not self.mundo:
+            return []
+        return [o for o in self.outros.values() if o.get("seed") == self.mundo.seed and o.get("cap") == self.capitulo]
+
+    def cuidar_grupo(self, dt):
+        """Jogar junto: cada mundo e uma sala. Manda onde voce esta e recebe onde os amigos estao."""
+        if not self.grupo.ligado:
+            return
+        no_mundo = self.mundo is not None and self.estado not in ("menu", "mundos", "nome", "vitoria") \
+            and self.recorde.get("nick_ok") == self.nick()
+        sala = (self.__dict__.get("sala_grupo") or self.nick()).lower() if no_mundo else None
+        if sala != self.grupo.sala:
+            self.grupo.entrar(sala) if sala else self.grupo.sair()
+            self.outros = {}
+            self.t_grupo_entrou = time.time()
+        if not sala:
+            return
+        agora = time.time()
+        for m in self.grupo.pegar():
+            d = m.get("payload") or {}
+            if m.get("event") == "pos" and d.get("nick") and d.get("nick") != self.nick():
+                d["t"] = agora
+                novo = d["nick"] not in self.outros
+                self.outros[d["nick"]] = d
+                if novo and d.get("seed") == self.mundo.seed:
+                    self.msg(f"{d['nick']} entrou no mundo!", (120, 230, 255))
+                if self.__dict__.get("ir_ate_dono") and d["nick"].lower() == sala and d.get("seed") == self.mundo.seed:
+                    self.ir_ate_dono = False  # acabou de entrar no mundo do amigo: aparece do lado dele
+                    for k in range(12):
+                        a_ = k / 12 * 6.283
+                        nx_, ny_ = d["x"] + math.cos(a_) * 50, d["y"] + math.sin(a_) * 50
+                        if not self.mundo.bloqueado(nx_, ny_, self.p.r):
+                            self.p.x, self.p.y = nx_, ny_
+                            self.cam = [nx_, ny_]
+                            self.respawn = [nx_, ny_]
+                            break
+        for nick_ in [n for n, o in self.outros.items() if agora - o.get("t", 0) > 6]:
+            if self.outros[nick_].get("seed") == self.mundo.seed:
+                self.msg(f"{nick_} saiu do mundo.", (170, 200, 220))
+            del self.outros[nick_]
+        # grupo cheio: quem chegou depois sai
+        if sala != self.nick().lower() and agora - self.__dict__.get("t_grupo_entrou", 0) > 3 \
+                and len(self.outros_aqui()) >= MAX_GRUPO and not self.__dict__.get("aviso_cheio"):
+            self.aviso_cheio = True
+            self.msg(f"Esse grupo já está cheio (no máximo {MAX_GRUPO} pessoas).", (255, 170, 140))
+        self.t_pos -= dt
+        if self.t_pos <= 0:
+            self.t_pos = 0.12
+            p = self.p
+            self.grupo.enviar("pos", {"nick": self.nick(), "x": round(p.x, 1), "y": round(p.y, 1),
+                                      "ang": round(p.ang, 2), "arma": self.arma, "vida": round(p.vida),
+                                      "seed": self.mundo.seed, "cap": self.capitulo})
+
+    def convidar_amigo(self, amigo):
+        def chegou(ok, r):
+            self.msg_amigos = ({"ok": f"Chamou {amigo}! Quando ele aceitar, ele aparece no seu mundo.",
+                                "nao_amigo": f"{amigo} ainda não é seu amigo."}.get(r, "Não deu para chamar agora.")
+                               if ok else "Sem internet: não deu para chamar.", time.time())
+        self.online.chamar("convidar", {"p_chave": self.recorde["chave"], "p_amigo": amigo, "p_seed": self.mundo.seed,
+                                        "p_capitulo": self.capitulo, "p_dificuldade": self.dificuldade}, chegou)
+
+    def entrar_no_mundo_do_amigo(self, cv):
+        """Aceitou o convite: abre o MESMO mundo do amigo (mesmo mapa, capitulo e dificuldade) e vai ate ele."""
+        de = cv["de"]
+        self.online.chamar("apagar_convite", {"p_chave": self.recorde["chave"], "p_de": de}, lambda ok, r: None)
+        if self.mundo is not None and self.estado not in ("menu", "mundos", "nome"):
+            self.salvar()
+        cap = int(cv.get("capitulo", 1))
+
+        def passos():
+            yield from self.novo_jogo_passos(seed=int(cv["seed"]), tamanho=N_CAP2 if cap >= 2 else N_CAP1)
+            self.capitulo = cap
+            self.dificuldade = cv.get("dificuldade", "medio")
+            if cap >= 2:
+                self.fechar_portas_metro()
+                self.armas_do_lugar()
+                self.pintar_mapa()
+                self.cache_chao.clear()
+                self.cache_copa.clear()
+            self.sala_grupo = de
+            self.ir_ate_dono = True
+            self.nome_mundo = f"Com {de}"
+            self.msg(f"Você entrou no mundo de {de}! Ele é a bolinha AZUL no mapinha.", (120, 230, 255))
+            self.salvar()
+        self.arq = self.arquivo_novo()
+        self.comecar_carga(passos())
 
     def ver_perfil(self, nome):
         """Procura a pessoa no servidor e mostra a ficha dela (recorde) com o botao de pedir amizade."""
@@ -1020,9 +1139,11 @@ class Jogo:
     def desenhar_grupo(self):
         """No canto: o seu grupo, com 4 lugares (voce e ate 3 amigos para jogar junto)."""
         x0, y0 = 16, 14
-        self.painel(pygame.Rect(x0, y0, 4 * 62 + 12, 96), 190)
+        n_ = MAX_GRUPO
+        membros = [o.get("nick", "?") for o in self.outros_aqui()]
+        self.painel(pygame.Rect(x0, y0, n_ * 62 + 12, 96), 190)
         self.texto("SEU GRUPO", (x0 + 10, y0 + 4), self.f_peq, (255, 220, 140))
-        for k in range(4):
+        for k in range(n_):
             r = pygame.Rect(x0 + 8 + k * 62, y0 + 28, 56, 56)
             pygame.draw.rect(self.tela, (30, 32, 36), r, border_radius=8)
             pygame.draw.rect(self.tela, (120, 220, 140) if k == 0 else (70, 70, 76), r, 2, border_radius=8)
@@ -1032,10 +1153,15 @@ class Jogo:
                     base = self.spr_j.get("faca") or next(iter(self.spr_j.values()))
                     spr = self.spr_grupo = pygame.transform.smoothscale(pygame.transform.rotate(base, 90), (50, 50))
                 self.tela.blit(spr, (r.x + 3, r.y + 1))
+            elif k - 1 < len(membros):
+                base = self.spr_j.get("faca") or next(iter(self.spr_j.values()))
+                self.tela.blit(pygame.transform.smoothscale(pygame.transform.rotate(base, 90), (44, 44)), (r.x + 6, r.y + 1))
+                self.texto(membros[k - 1][:7], (r.centerx, r.bottom - 14), self.f_peq, (120, 230, 255), centro=True)
             else:
                 self.texto("+", (r.centerx, r.y + 12), self.f_med, (90, 90, 96), centro=True)
-        if pygame.Rect(x0, y0, 4 * 62 + 12, 96).collidepoint(pygame.mouse.get_pos()):
-            self.texto("Você e até 3 amigos (jogar junto: em breve!)", (x0 + 8, y0 + 100), self.f_peq, (200, 200, 200))
+        if pygame.Rect(x0, y0, n_ * 62 + 12, 96).collidepoint(pygame.mouse.get_pos()):
+            self.texto(f"Você e até {MAX_GRUPO - 1} amigos. Para chamar: no jogo, aperte ESC e clique em Amigos.",
+                       (x0 + 8, y0 + 100), self.f_peq, (200, 200, 200))
 
     def tela_menu(self, dt):
         self.som_heli()  # fora do jogo: para o barulho da helice
@@ -1444,7 +1570,7 @@ class Jogo:
             self.mundo.metros[self.metro]["ent"][1] + 70 if self.metro is not None else self.p.y, vida=self.p.vida, fome=self.p.fome, sede=self.p.sede,
             inv=self.inv, armas=self.armas, pente=self.pente, silen=self.silen, arma=self.arma, hora=self.hora,
             dia=self.dia, mortes=self.mortes, vezes_morto=self.vezes_morto, revelados=self.revelados,
-            marca=self.__dict__.get("marca"),
+            marca=self.__dict__.get("marca"), sala=self.__dict__.get("sala_grupo"),
             respawn=self.respawn, abertos=[mv["id"] for mv in m.moveis[:self.n_moveis_base] if mv["aberto"]],
             pegos=[it["id"] for it in m.itens_chao[:self.n_itens_base] if it.get("pego")],
             cortadas=self.cortadas, construidos=self.construidos, mochilas=extras,
@@ -1555,6 +1681,7 @@ class Jogo:
         self.vezes_morto = d.get("vezes_morto", 0)
         self.revelados = list(range(len(m.bunkers)))  # todos os bunkers no mapa: vai na ordem que quiser
         self.marca = d.get("marca")
+        self.sala_grupo = d.get("sala")  # mundo de um amigo: volta para a sala dele
         self.respawn = d["respawn"]
         self.lanterna = d.get("lanterna", True)
         for i in d["abertos"]:
@@ -4330,7 +4457,7 @@ class Jogo:
             base = {"metropole": 14, "cidade": 9}.get(cid["tipo"], 7)
             alvo = max(alvo, round(base + min(self.dia * 0.2, 3) + 1 * esc))
         alvo = round(alvo * DIFICULDADES.get(self.dificuldade, {}).get("zumbis", 1.0) *
-                     FORCA_CAP.get(self.capitulo, FORCA_CAP[8])[3])
+                     FORCA_CAP.get(self.capitulo, FORCA_CAP[8])[3] * (1 + 0.35 * len(self.outros_aqui())))
         if self.resgate is not None:
             alvo = round(10 * DIFICULDADES.get(self.dificuldade, {}).get("zumbis", 1.0))  # no resgate: sem multidao
         seguro = self.em_zona_segura(p.x, p.y)
@@ -5137,6 +5264,10 @@ class Jogo:
             self.estado = "jogo"
         if self.botao("Como jogar", W // 2, 398):
             self.estado = "como_pausa"
+        if self.botao("Amigos: chamar para jogar junto", W // 2, 590, w=420):
+            self.estado = "amigos"
+            self.amigos_volta = "pausa"
+            self.t_amigos = 0
         if self.botao("Salvar e ir para o menu", W // 2, 462):
             self.salvar()
             self.estado = "menu"
@@ -5230,6 +5361,11 @@ class Jogo:
             else:
                 self.marca = [(mx_ - ox) / k, (my_ - oy) / k]
             self.click = False
+        for o in self.outros_aqui():  # os amigos no mapa grande
+            px, py = P(o.get("x", 0), o.get("y", 0))
+            pygame.draw.circle(self.tela, (0, 0, 0), (px, py), 8)
+            pygame.draw.circle(self.tela, (120, 230, 255), (px, py), 7)
+            self.texto(o.get("nick", "?"), (px, py - 20), self.f_peq, (120, 230, 255), centro=True)
         if self.__dict__.get("marca"):
             px, py = P(*self.marca)
             pygame.draw.line(self.tela, (0, 0, 0), (px, py), (px, py - 22), 4)
@@ -5612,6 +5748,20 @@ class Jogo:
         nome_ = "Piloto do Claude" if self.__dict__.get("piloto") else self.nick()
         if nome_ and not self.dirigindo and not self.__dict__.get("embarcou"):
             self.texto(nome_, (psx, psy - 40), self.f_peq, (255, 255, 255), centro=True)
+        for o in self.outros_aqui():  # os amigos que estao jogando junto
+            ox_, oy_ = o.get("x", 0) - camx, o.get("y", 0) - camy
+            if -60 < ox_ < W + 60 and -60 < oy_ < H + 60:
+                base_ = self.spr_j.get(o.get("arma")) or self.spr_j.get("faca") or next(iter(self.spr_j.values()))
+                so_ = self.rot(("amigo", o.get("arma")), base_, math.degrees(o.get("ang", 0)))
+                if o.get("vida", 100) <= 0:
+                    so_ = so_.copy()
+                    so_.fill((90, 90, 90, 160), special_flags=pygame.BLEND_RGBA_MULT)
+                tela.blit(so_, (ox_ - so_.get_width() / 2, oy_ - so_.get_height() / 2))
+                self.texto(o.get("nick", "?"), (ox_, oy_ - 40), self.f_peq, (120, 230, 255), centro=True)
+                vf = max(0.0, min(1.0, o.get("vida", 100) / 100))
+                pygame.draw.rect(tela, (20, 20, 20), (ox_ - 18, oy_ - 26, 36, 5))
+                pygame.draw.rect(tela, (90, 220, 110) if vf > 0.4 else (230, 80, 60), (ox_ - 18, oy_ - 26, int(36 * vf), 5))
+
         for c in self.construidos:
             if c["tipo"] == "barricada" and vis.collidepoint(c["x"], c["y"]):
                 spr = self.rot(("bar",), self.spr_barricada, c["ang"] - 90, 3)
@@ -6473,6 +6623,10 @@ class Jogo:
             if c["tipo"] == "abrigo":
                 px, py = P(c["x"], c["y"])
                 pygame.draw.circle(self.tela, (90, 170, 255), (int(px), int(py)), 5)
+        for o in self.outros_aqui():  # os amigos: bolinhas azuis
+            px, py = P(o.get("x", 0), o.get("y", 0))
+            pygame.draw.circle(self.tela, (0, 0, 0), (int(px), int(py)), 6)
+            pygame.draw.circle(self.tela, (120, 230, 255), (int(px), int(py)), 5)
         if self.__dict__.get("marca"):  # a sua marca no minimapa
             px, py = P(*self.marca)
             pygame.draw.circle(self.tela, (0, 0, 0), (int(px), int(py)), 6)
@@ -6490,6 +6644,8 @@ class Jogo:
                 destinos.append(min(faltam, key=lambda d_: math.hypot(d_[0] - p.x, d_[1] - p.y)))
         if self.__dict__.get("marca"):
             destinos.append((self.marca[0], self.marca[1], (255, 220, 60)))
+        for o in self.outros_aqui():
+            destinos.append((o.get("x", 0), o.get("y", 0), (120, 230, 255)))
         cxm = r.x + 4 + TAM / 2
         cym = r.y + 4 + TAM / 2
         for dx_, dy_, cor in destinos:

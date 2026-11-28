@@ -356,6 +356,47 @@ window.supaPegar = function (id) {
 };
 </script>
 </body>"""
+    grupo_js = """
+<script>
+// JOGAR JUNTO: canal ao vivo do Supabase (cada mundo e uma sala). O jogo manda e pega mensagens por aqui.
+(function () {
+    const URLW = "wss://unhrkhisgyguqiezahgf.supabase.co/realtime/v1/websocket?apikey=sb_publishable_mbKUph-vCY6eXbZXoSjLTw_wBgOa7Jr&vsn=1.0.0";
+    let ws = null, sala = null, pronto = false, ref = 0, batida = null, msgs = [];
+    function topico() { return "realtime:grupo-" + sala; }
+    function abrir() {
+        if (!sala) return;
+        pronto = false;
+        ws = new WebSocket(URLW);
+        const meu = ws;
+        ws.onopen = () => meu.send(JSON.stringify({topic: topico(), event: "phx_join", ref: String(++ref),
+            payload: {config: {broadcast: {self: false}, presence: {key: ""}, private: false}}}));
+        ws.onmessage = e => {
+            const m = JSON.parse(e.data);
+            if (m.event === "phx_reply" && m.topic === topico()) pronto = true;
+            if (m.event === "broadcast" && m.payload) {
+                msgs.push({event: m.payload.event, payload: m.payload.payload});
+                if (msgs.length > 300) msgs.splice(0, msgs.length - 300);
+            }
+        };
+        ws.onclose = () => { pronto = false; if (meu === ws && sala) setTimeout(() => { if (meu === ws) abrir(); }, 3000); };
+        clearInterval(batida);
+        batida = setInterval(() => { if (ws && ws.readyState === 1)
+            ws.send(JSON.stringify({topic: "phoenix", event: "heartbeat", payload: {}, ref: String(++ref)})); }, 25000);
+    }
+    window.grupoEntrar = function (s) { window.grupoSair(); sala = encodeURIComponent(String(s).toLowerCase()); abrir(); };
+    window.grupoSair = function () { sala = null; pronto = false; clearInterval(batida); msgs = [];
+        if (ws) { const w = ws; ws = null; try { w.close(); } catch (e) {} } };
+    window.grupoEnviar = function (ev, json) {
+        if (!ws || !pronto || ws.readyState !== 1) return;
+        ws.send(JSON.stringify({topic: topico(), event: "broadcast", ref: String(++ref),
+            payload: {type: "broadcast", event: String(ev), payload: JSON.parse(String(json))}}));
+    };
+    window.grupoPegar = function () { const s = JSON.stringify(msgs); msgs = []; return s; };
+})();
+</script>
+</body>"""
+    if "window.grupoEntrar" not in html:
+        html = html.replace("</body>", grupo_js, 1)
     if "window.supaRpc" not in html:
         html = html.replace("</body>", servidor, 1)
     if "window.baixarMundo" not in html:

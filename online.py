@@ -85,3 +85,52 @@ class Online:
 
 def nova_chave():
     return uuid.uuid4().hex + uuid.uuid4().hex
+
+
+class Grupo:
+    """Canal ao vivo do grupo (jogar junto). Cada mundo tem uma SALA com o nome do dono do mundo.
+    Por enquanto so funciona no site (navegador)."""
+
+    def __init__(self, ligado=True):
+        self.ligado = ligado and NAVEGADOR
+        self.sala = None
+
+    def entrar(self, sala):
+        self.sair()
+        if not self.ligado or not sala:
+            return
+        try:
+            import platform
+            platform.window.grupoEntrar(str(sala))
+            self.sala = sala
+        except Exception as e:
+            print("grupo: nao entrou", e)
+
+    def sair(self):
+        if self.sala is None:
+            return
+        self.sala = None
+        try:
+            import platform
+            platform.window.grupoSair()
+        except Exception:
+            pass
+
+    def enviar(self, evento, dados):
+        if self.sala is None:
+            return
+        try:
+            import platform
+            platform.window.grupoEnviar(evento, json.dumps(dados))
+        except Exception:
+            pass
+
+    def pegar(self):
+        """As mensagens que chegaram dos outros: lista de {"event": ..., "payload": {...}}."""
+        if self.sala is None:
+            return []
+        try:
+            import platform
+            return json.loads(str(platform.window.grupoPegar() or "[]"))
+        except Exception:
+            return []
