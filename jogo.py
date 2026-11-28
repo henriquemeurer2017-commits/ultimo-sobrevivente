@@ -1084,7 +1084,8 @@ class Jogo:
         self.dia = 1
         self.mortes = 0
         self.vezes_morto = 0
-        self.revelados = [0] if m.bunkers else []
+        self.revelados = list(range(len(m.bunkers)))  # todos os bunkers no mapa: vai na ordem que quiser
+        self.marca = None
         self.cam = [self.p.x, self.p.y]
         self.estado = "jogo"
         self.criar_cachorro()
@@ -1110,6 +1111,7 @@ class Jogo:
             self.mundo.metros[self.metro]["ent"][1] + 70 if self.metro is not None else self.p.y, vida=self.p.vida, fome=self.p.fome, sede=self.p.sede,
             inv=self.inv, armas=self.armas, pente=self.pente, silen=self.silen, arma=self.arma, hora=self.hora,
             dia=self.dia, mortes=self.mortes, vezes_morto=self.vezes_morto, revelados=self.revelados,
+            marca=self.__dict__.get("marca"),
             respawn=self.respawn, abertos=[mv["id"] for mv in m.moveis[:self.n_moveis_base] if mv["aberto"]],
             pegos=[it["id"] for it in m.itens_chao[:self.n_itens_base] if it.get("pego")],
             cortadas=self.cortadas, construidos=self.construidos, mochilas=extras,
@@ -1216,7 +1218,8 @@ class Jogo:
         self.dia = d["dia"]
         self.mortes = d["mortes"]
         self.vezes_morto = d.get("vezes_morto", 0)
-        self.revelados = d["revelados"]
+        self.revelados = list(range(len(m.bunkers)))  # todos os bunkers no mapa: vai na ordem que quiser
+        self.marca = d.get("marca")
         self.respawn = d["respawn"]
         self.lanterna = d.get("lanterna", True)
         for i in d["abertos"]:
@@ -3269,7 +3272,8 @@ class Jogo:
                 if i < len(self.mundo.bunkers):
                     if i not in self.revelados:
                         self.revelados.append(i)
-                    self.msg("Achou um bilhete: marca outro bunker militar no mapa (M)!", (200, 255, 200))
+                    self.msg("Pegou a peça do rádio! Os outros bunkers estão no mapa (M): vá no que estiver mais perto.",
+                             (200, 255, 200))
                 else:
                     self.msg("Bilhete: \"Com todas as peças, vá até a TORRE DE RÁDIO (marcada no mapa).\"", (200, 255, 200))
         elif tipo == "desmontar":
@@ -4882,6 +4886,21 @@ class Jogo:
                 pygame.draw.rect(self.tela, (255, 200, 60), (px - 5, py - 6, 10, 12), border_radius=2)
         px, py = P(*self.respawn)
         pygame.draw.circle(self.tela, (200, 200, 255), (px, py), 4, 1)
+        # SUA MARCA: clique no mapa para marcar um lugar (clique nela de novo para tirar)
+        mx_, my_ = pygame.mouse.get_pos()
+        if self.click and pygame.Rect(ox, oy, S, S).collidepoint(mx_, my_):
+            mc = self.__dict__.get("marca")
+            if mc and math.hypot(P(*mc)[0] - mx_, P(*mc)[1] - my_) < 14:
+                self.marca = None
+            else:
+                self.marca = [(mx_ - ox) / k, (my_ - oy) / k]
+            self.click = False
+        if self.__dict__.get("marca"):
+            px, py = P(*self.marca)
+            pygame.draw.line(self.tela, (0, 0, 0), (px, py), (px, py - 22), 4)
+            pygame.draw.line(self.tela, (255, 220, 60), (px, py), (px, py - 22), 2)
+            pygame.draw.polygon(self.tela, (255, 220, 60), [(px, py - 22), (px + 14, py - 17), (px, py - 12)])
+            pygame.draw.circle(self.tela, (255, 220, 60), (px, py), 3)
         p = self.p
         px, py = P(p.x, p.y)
         a = p.ang
@@ -4920,6 +4939,8 @@ class Jogo:
         self.texto(f"Peças do rádio: {pecas}/{PECAS_RADIO}", (lx, y), self.f_med, (255, 220, 140))
         self.texto(f"Dia {self.dia}  ·  {self.mortes} zumbis", (lx, y + 34), self.f_med2)
         self.texto("S = shopping   ·   M = mercado   ·   P = posto de gasolina", (lx, y + 74), self.f_peq, (170, 170, 170))
+        self.texto("Clique no mapa para MARCAR um lugar (bandeira amarela).", (lx, y + 104), self.f_peq, (255, 220, 60))
+        self.texto("Clique na bandeira de novo para tirar.", (lx, y + 128), self.f_peq, (255, 220, 60))
         self.texto("M ou ESC para fechar", (lx, oy + S - 20), self.f_peq, (170, 170, 170))
 
     # ================================================================ desenho
@@ -6117,6 +6138,10 @@ class Jogo:
             if c["tipo"] == "abrigo":
                 px, py = P(c["x"], c["y"])
                 pygame.draw.circle(self.tela, (90, 170, 255), (int(px), int(py)), 5)
+        if self.__dict__.get("marca"):  # a sua marca no minimapa
+            px, py = P(*self.marca)
+            pygame.draw.circle(self.tela, (0, 0, 0), (int(px), int(py)), 6)
+            pygame.draw.circle(self.tela, (255, 220, 60), (int(px), int(py)), 5)
         self.tela.set_clip(clip)
         # setas para o bunker revelado mais perto e torre
         destinos = []
@@ -6124,10 +6149,12 @@ class Jogo:
         if pecas >= PECAS_RADIO and m.torre:
             destinos.append(((m.torre["x"] + 4.5) * T, (m.torre["y"] + 4.5) * T, (255, 90, 70)))
         else:
-            for i in self.revelados:
-                b = m.bunkers[i]
-                if not self.bunker_feito(i):
-                    destinos.append(((b["x"] + b["w"] / 2) * T, (b["y"] + b["h"] / 2) * T, (120, 220, 90)))
+            faltam = [((b["x"] + b["w"] / 2) * T, (b["y"] + b["h"] / 2) * T, (120, 220, 90))
+                      for i, b in enumerate(m.bunkers) if i in self.revelados and not self.bunker_feito(i)]
+            if faltam:  # seta so para o bunker mais perto que ainda falta
+                destinos.append(min(faltam, key=lambda d_: math.hypot(d_[0] - p.x, d_[1] - p.y)))
+        if self.__dict__.get("marca"):
+            destinos.append((self.marca[0], self.marca[1], (255, 220, 60)))
         cxm = r.x + 4 + TAM / 2
         cym = r.y + 4 + TAM / 2
         for dx_, dy_, cor in destinos:
