@@ -956,7 +956,9 @@ class Jogo:
         for i, am in enumerate(a.get("amigos", [])[:6]):
             y = 360 + i * 42
             r_am = pygame.Rect(W // 2 - 124, y, 248, 36)
-            if r_am.collidepoint(pygame.mouse.get_pos()):
+            r_chamar = pygame.Rect(W // 2 + 40, y + 2, 78, 32)
+            pode_chamar = self.mundo is not None and self.__dict__.get("amigos_volta") and am.get("online")
+            if r_am.collidepoint(pygame.mouse.get_pos()) and not (pode_chamar and r_chamar.collidepoint(pygame.mouse.get_pos())):
                 pygame.draw.rect(self.tela, (50, 60, 50), r_am, border_radius=6)
                 if self.click:  # clicar no amigo mostra o recorde dele
                     self.ver_perfil(am.get("nick", ""))
@@ -964,8 +966,8 @@ class Jogo:
             pygame.draw.circle(self.tela, (60, 230, 90) if am.get("online") else (90, 90, 90), (W // 2 - 112, y + 17), 6)
             self.texto(am.get("nick", ""), (W // 2 - 98, y + 8), self.f_peq,
                        (235, 235, 235) if am.get("online") else (170, 170, 170))
-            if self.mundo is not None and self.__dict__.get("amigos_volta") and am.get("online"):
-                if self.botao_peq("Chamar", pygame.Rect(W // 2 + 40, y + 2, 78, 32), (40, 80, 120)):
+            if pode_chamar:
+                if self.botao_peq("Chamar", r_chamar, (40, 80, 120)):
                     self.convidar_amigo(am.get("nick", ""))
                     self.click = False
         if a.get("amigos"):
