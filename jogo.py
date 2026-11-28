@@ -310,7 +310,10 @@ class Jogo:
             try:
                 with open(arq, encoding="utf-8") as f:
                     d = json.load(f)
-                lista.append((arq, d.get("nome", "Mundo"), d.get("dia", 1), d.get("mortes", 0), os.path.getmtime(arq)))
+                nm_ = d.get("nome", "Mundo")
+                if nome_proibido(nm_):  # nome feio: troca por um nome normal
+                    nm_ = "Mundo sem nome"
+                lista.append((arq, nm_, d.get("dia", 1), d.get("mortes", 0), os.path.getmtime(arq)))
             except Exception:
                 continue
         lista.sort(key=lambda m: -m[4])
@@ -708,20 +711,27 @@ class Jogo:
                     self.nick_txt = txt = str(r).strip()[:16]
             except Exception:
                 pass
-        pronto = self.botao("Pronto!", W // 2, 420, w=260, ativo=bool(txt.strip()))
-        if (pronto or pygame.K_RETURN in self.teclas) and txt.strip():
+        ruim = nome_proibido(txt)
+        if ruim:  # palavrao ou besteira: nao deixa usar
+            self.texto("Esse nome NÃO PODE: tem palavrão ou besteira. Escolha outro nome.", (W // 2, 402),
+                       self.f_med, (255, 110, 100), centro=True)
+        elif nome_proibido(self.nick()):
+            self.texto("Seu nome antigo não pode ser usado. Coloque um nome novo para continuar.", (W // 2, 402),
+                       self.f_med2, (255, 170, 120), centro=True)
+        pronto = self.botao("Pronto!", W // 2, 440, w=260, ativo=bool(txt.strip()) and not ruim)
+        if (pronto or pygame.K_RETURN in self.teclas) and txt.strip() and not ruim:
             self.recorde["nick"] = txt.strip()
             self.gravar_recorde()
             self.nick_txt = None
             self.estado = "menu"
             return
-        if self.nick() and self.botao("Voltar", W // 2, 490, w=260):
+        if self.nick() and not nome_proibido(self.nick()) and self.botao("Voltar", W // 2, 510, w=260):
             self.nick_txt = None
             self.estado = "menu"
 
     def tela_menu(self, dt):
         self.som_heli()  # fora do jogo: para o barulho da helice
-        if not self.nick() and "--teste" not in sys.argv:  # primeira vez: coloca o nome
+        if (not self.nick() or nome_proibido(self.nick())) and "--teste" not in sys.argv:  # sem nome ou nome feio
             self.estado = "nome"
             return
         self.desenhar_fundo_menu(dt)
@@ -871,6 +881,9 @@ class Jogo:
         criar = self.botao_peq("Criar mundo", pygame.Rect(campo.right + 12, campo.y + 62, 248, 46), (60, 90, 50))
         if criar or (pygame.K_RETURN in self.teclas):
             nome_final = nome.strip() or f"Mundo {len(mundos) + 1}"
+            if nome_proibido(nome_final):  # nome feio: nao cria
+                self.aviso_nome_mundo = time.time()
+                return
             self.arq = self.arquivo_novo()
             self.nome_mundo = nome_final
 
@@ -881,7 +894,10 @@ class Jogo:
                 self.salvar()
             self.comecar_carga(criar())
             return
-        if self.botao("Voltar", W // 2, 620, w=220):
+        if time.time() - self.__dict__.get("aviso_nome_mundo", 0) < 5 or nome_proibido(nome):
+            self.texto("Esse nome de mundo NÃO PODE: tem palavrão ou besteira. Troque o nome.", (W // 2, 606),
+                       self.f_med, (255, 110, 100), centro=True)
+        if self.botao("Voltar", W // 2, 640, w=220):
             self.estado = "menu"
 
     def comecar_carga(self, passos):
@@ -1150,6 +1166,8 @@ class Jogo:
             with open(self.caminho_save(), encoding="utf-8") as f:
                 d = json.load(f)
             self.nome_mundo = d.get("nome", "Meu mundo")
+            if nome_proibido(self.nome_mundo):
+                self.nome_mundo = "Meu mundo"
         except Exception:
             self.msg("Save estragado, começando de novo.")
             yield from self.novo_jogo_passos()

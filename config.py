@@ -348,3 +348,53 @@ RECEITAS = [
     dict(id="espinhos", nome="Espinhos", custo={"sucata": 2, "tabua": 1}),
 ]
 RAIO_ABRIGO = 260
+
+
+# ---------------------------------------------------------------- nomes proibidos (palavrao e besteira)
+import unicodedata as _ud
+
+_TROCA = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "@": "a", "$": "s",
+                        "!": "i", "|": "i", "€": "e"})
+# pedacos que nao podem aparecer em lugar nenhum do nome (mesmo grudados: "ocaralhox")
+_PROIBIDO_DENTRO = [
+    "porra", "caralh", "buceta", "boceta", "xoxota", "xereca", "piroca", "cacete", "foder", "fuder", "fodid", "fudid",
+    "fodase", "putaria", "putinha", "putona", "merda", "bosta", "cuzao", "cuzinho", "arromb", "desgrac", "vagabund",
+    "vadia", "otario", "otaria", "babaca", "imbecil", "retardad", "punheta", "siririca", "penis", "vagina", "sexo",
+    "porno", "nazi", "hitler", "fuck", "shit", "bitch", "pussy", "nigg", "rapariga", "filhodaputa", "fdp", "vtnc",
+    "vsf", "pqp", "tomanocu", "piranha", "corno", "viadinho", "boiola", "bixa", "biscate", "safad", "pirocudo",
+    "peitud", "bunduda", "gostosa", "gostoso", "pelad",
+]
+# palavras que nao podem ser uma palavra do nome (mas podem estar dentro de outras, ex.: "computador")
+_PROIBIDO_PALAVRA = {
+    "cu", "cus", "pau", "pinto", "bunda", "peido", "peida", "bct", "krl", "crl", "prr", "pnc", "tnc", "pica", "puto",
+    "puta", "putas", "bicha", "ass", "dick", "cock", "foda", "fode", "fodo", "viado", "idiota", "burro", "burra",
+    "lixo", "bobo", "boba", "feio", "feia", "trouxa", "otaro", "mongol", "macaco", "chupa", "mama", "teta", "tetas", "rola",
+}
+
+
+def _limpo(txt):
+    t = _ud.normalize("NFKD", str(txt).lower().translate(_TROCA))
+    t = "".join(c for c in t if not _ud.combining(c))
+    t = "".join(c if c.isalpha() else " " for c in t)
+    sem_repetir = []
+    for c in t:  # "porrrraaaa" -> "pora" (tira letra repetida)
+        if not sem_repetir or sem_repetir[-1] != c:
+            sem_repetir.append(c)
+    return "".join(sem_repetir)
+
+
+def _sem_rep(p):
+    return _limpo(p).replace(" ", "")
+
+
+_DENTRO = [_sem_rep(p) for p in _PROIBIDO_DENTRO]
+_PALAVRA = {_sem_rep(p) for p in _PROIBIDO_PALAVRA}
+
+
+def nome_proibido(txt):
+    """True se o nome tem palavrao ou besteira."""
+    t = _limpo(txt)
+    junto = t.replace(" ", "")
+    if any(p in junto for p in _DENTRO):
+        return True
+    return any(w in _PALAVRA for w in t.split())
