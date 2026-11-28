@@ -11,7 +11,7 @@ import sys
 AQUI = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(AQUI, "versao_web")
 
-for nome in ("jogo.py", "config.py", "graficos.py", "mundo.py", "icone.png"):
+for nome in ("jogo.py", "config.py", "graficos.py", "mundo.py", "online.py", "icone.png"):
     shutil.copy2(os.path.join(AQUI, nome), os.path.join(WEB, nome))
 
 args = [sys.executable, "-m", "pygbag", "--title", "Ultimo Sobrevivente", "--icon", "icone.png"]
@@ -337,6 +337,27 @@ window.baixarMundo = function (texto, nome) {
 };
 </script>
 </body>"""
+    servidor = """
+<script>
+// servidor do jogo (nomes unicos e amizades): o jogo pede, a resposta fica guardada ate o jogo pegar
+window.supaRes = {};
+window.supaRpc = function (id, fn, args) {
+    fetch("https://unhrkhisgyguqiezahgf.supabase.co/rest/v1/rpc/" + fn, {method: "POST",
+        headers: {"apikey": "sb_publishable_mbKUph-vCY6eXbZXoSjLTw_wBgOa7Jr", "Content-Type": "application/json"},
+        body: String(args)})
+      .then(r => r.text().then(t => { window.supaRes[id] = JSON.stringify({ok: r.ok, txt: t}); }))
+      .catch(e => { window.supaRes[id] = JSON.stringify({ok: false, txt: JSON.stringify(String(e))}); });
+};
+window.supaPegar = function (id) {
+    const v = window.supaRes[id];
+    if (v === undefined) return "";
+    delete window.supaRes[id];
+    return v;
+};
+</script>
+</body>"""
+    if "window.supaRpc" not in html:
+        html = html.replace("</body>", servidor, 1)
     if "window.baixarMundo" not in html:
         html = html.replace("</body>", baixar, 1)
     if 'id="instalar"' not in html:

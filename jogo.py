@@ -30,6 +30,7 @@ os.environ.setdefault("SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS", "0")
 
 import numpy as np
 import pygame
+import online as ON
 try:
     import pygame.mixer
     import pygame.sndarray
@@ -254,6 +255,14 @@ class Jogo:
         self.fake = None
         self.letras = ""
         self.recorde = self.ler_recorde()
+        # servidor do jogo: nomes unicos e amizades (cada aparelho tem uma chave secreta que prova quem e)
+        self.online = ON.Online(ligado="--teste" not in sys.argv)
+        if not self.recorde.get("chave"):
+            self.recorde["chave"] = ON.nova_chave()
+            self.gravar_recorde()
+        self.amigos = None          # resposta do servidor: amigos, pedidos recebidos e enviados
+        self.t_amigos = 0.0
+        self.recusados = set()      # convites que voce fechou nesta vez
         # o modo dono agora vale so por mundo; moedas de dono nao contam fora do mundo dele
         self.recorde.pop("dono", None)
         if self.recorde.get("moedas", 0) >= 999999:
@@ -345,6 +354,10 @@ class Jogo:
                 self.estado = "jogo"
         if piloto and self.mundo is not None and self.estado == "jogo":
             piloto.desenhar(self.tela, self.f_med, self.f_peq)
+        self.online.atualizar()
+        if not piloto:
+            self.cuidar_online(dt)
+            self.desenhar_convite()
         pygame.display.flip()
 
     def iniciar_piloto(self):
@@ -718,20 +731,194 @@ class Jogo:
         elif nome_proibido(self.nick()):
             self.texto("Seu nome antigo não pode ser usado. Coloque um nome novo para continuar.", (W // 2, 402),
                        self.f_med2, (255, 170, 120), centro=True)
-        pronto = self.botao("Pronto!", W // 2, 440, w=260, ativo=bool(txt.strip()) and not ruim)
-        if (pronto or pygame.K_RETURN in self.teclas) and txt.strip() and not ruim:
-            self.recorde["nick"] = txt.strip()
-            self.gravar_recorde()
+        conferindo = self.__dict__.get("nick_conferindo")
+        erro_ = self.__dict__.get("nick_erro")
+        if conferindo:
+            self.texto("Conferindo se esse nome está livre...", (W // 2, 402), self.f_med2, (200, 220, 255), centro=True)
+        elif erro_ and erro_[0] == txt.strip() and not ruim:
+            self.texto(erro_[1], (W // 2, 402), self.f_med, (255, 110, 100), centro=True)
+        elif self.__dict__.get("nome_em_uso") and self.nome_em_uso == self.nick() and not ruim:
+            self.texto(f"Outra pessoa já usa o nome \"{self.nick()}\". Escolha outro nome.", (W // 2, 402),
+                       self.f_med, (255, 110, 100), centro=True)
+        pronto = self.botao("Pronto!", W // 2, 440, w=260, ativo=bool(txt.strip()) and not ruim and not conferindo)
+        if (pronto or pygame.K_RETURN in self.teclas) and txt.strip() and not ruim and not conferindo:
+            self.escolher_nick(txt.strip())
+            return
+        if self.nick() and not nome_proibido(self.nick()) and self.__dict__.get("nome_em_uso") != self.nick() \
+                and not conferindo and self.botao("Voltar", W // 2, 510, w=260):
             self.nick_txt = None
             self.estado = "menu"
+
+    # ================================================================ servidor: nome unico e amigos
+    def escolher_nick(self, txt):
+        """Confere no servidor se o nome esta livre. Livre: fica seu. De outra pessoa: escolha outro."""
+        def chegou(ok, r):
+            self.nick_conferindo = None
+            if ok and r == "ok":
+                self.recorde["nick"] = txt
+                self.recorde["nick_ok"] = txt
+                self.gravar_recorde()
+                self.nome_em_uso = None
+                self.nick_txt = None
+                self.estado = "menu"
+            elif ok and r == "em_uso":
+                self.nick_erro = (txt, f"O nome \"{txt}\" já está sendo usado por outra pessoa. Escolha outro.")
+            elif ok and r == "tamanho":
+                self.nick_erro = (txt, "O nome precisa ter de 2 a 16 letras.")
+            else:  # sem internet: fica com o nome agora e confere depois
+                self.recorde["nick"] = txt
+                self.gravar_recorde()
+                self.nick_txt = None
+                self.estado = "menu"
+        if not self.online.ligado:
+            chegou(False, "desligado")
             return
-        if self.nick() and not nome_proibido(self.nick()) and self.botao("Voltar", W // 2, 510, w=260):
-            self.nick_txt = None
+        self.nick_conferindo = txt
+        self.online.chamar("registrar_nome", {"p_nick": txt, "p_chave": self.recorde["chave"]}, chegou)
+
+    def cuidar_online(self, dt):
+        """De tempos em tempos: registra seu nome no servidor e ve se chegou pedido de amizade."""
+        if not self.online.ligado:
+            return
+        nick = self.nick()
+        self.t_amigos -= dt
+        if self.t_amigos > 0 or not nick or nome_proibido(nick) or self.__dict__.get("nick_conferindo"):
+            return
+        self.t_amigos = 4.0 if self.estado == "amigos" else 20.0
+        if self.recorde.get("nick_ok") != nick:  # nome ainda nao conferido (ex.: escolhido sem internet)
+            def reg(ok, r):
+                if ok and r == "ok":
+                    self.recorde["nick_ok"] = nick
+                    self.gravar_recorde()
+                    self.t_amigos = 0
+                elif ok and r == "em_uso":
+                    self.nome_em_uso = nick  # outra pessoa pegou antes: tem que trocar
+            self.online.chamar("registrar_nome", {"p_nick": nick, "p_chave": self.recorde["chave"]}, reg)
+            return
+
+        def lista(ok, r):
+            if ok and isinstance(r, dict) and "amigos" in r:
+                self.amigos = r
+        self.online.chamar("meus_amigos", {"p_chave": self.recorde["chave"]}, lista)
+
+    def desenhar_convite(self):
+        """Pedido de amizade: aparece em cima da tela. E so clicar (ou tocar) em Aceitar."""
+        if self.estado not in ("menu", "mundos", "jogo", "amigos") or not self.amigos:
+            return
+        pedidos = [d for d in self.amigos.get("pedidos", []) if d not in self.recusados]
+        if not pedidos:
+            return
+        de = pedidos[0]
+        caixa = pygame.Rect(W // 2 - 330, 10, 660, 64)
+        self.painel(caixa, 240)
+        pygame.draw.rect(self.tela, (120, 220, 140), caixa, 2, border_radius=10)
+        self.texto(f"{de} quer ser seu amigo!", (caixa.x + 20, caixa.y + 18), self.f_med, (200, 255, 210))
+        if self.botao_peq("Aceitar", pygame.Rect(caixa.right - 250, caixa.y + 10, 120, 44), (40, 110, 60)):
+            self.responder_amizade(de, True)
+            self.click = False
+        if self.botao_peq("Recusar", pygame.Rect(caixa.right - 124, caixa.y + 10, 110, 44), (90, 40, 34)):
+            self.responder_amizade(de, False)
+            self.click = False
+
+    def responder_amizade(self, de, aceitar):
+        self.recusados.add(de)
+
+        def chegou(ok, r):
+            if ok and r == "ok":
+                self.msg_amigos = (f"Agora você e {de} são amigos!" if aceitar else f"Você recusou o pedido de {de}.",
+                                   time.time())
+                if self.estado == "jogo":
+                    self.msg(self.msg_amigos[0], (160, 255, 180))
+            self.t_amigos = 0
+        self.online.chamar("responder_amizade", {"p_chave": self.recorde["chave"], "p_de": de, "p_aceitar": aceitar},
+                           chegou)
+
+    def tela_amigos(self, dt):
+        self.desenhar_fundo_menu(dt)
+        if pygame.K_ESCAPE in self.teclas:
+            self.estado = "menu"
+            return
+        self.texto("AMIGOS", (W // 2, 96), self.f_titulo, (120, 220, 140), centro=True)
+        self.texto(f"Seu nome: {self.nick()}", (W // 2, 150), self.f_med, (240, 230, 210), centro=True)
+        if not self.online.ligado:
+            self.texto("Amigos não funcionam neste modo.", (W // 2, 300), self.f_med, (255, 170, 140), centro=True)
+        elif self.amigos is None:
+            self.texto("Conectando no servidor... (precisa de internet)", (W // 2, 190), self.f_med2, (200, 210, 230),
+                       centro=True)
+        # escrever o nome do amigo
+        txt = self.__dict__.get("amigo_txt") or ""
+        if pygame.K_BACKSPACE in self.teclas:
+            txt = txt[:-1]
+        elif self.letras and pygame.K_RETURN not in self.teclas:
+            txt = (txt + "".join(c for c in self.letras if c.isprintable()))[:16]
+        campo = pygame.Rect(W // 2 - 330, 214, 420, 54)
+        pygame.draw.rect(self.tela, (20, 18, 18), campo, border_radius=10)
+        pygame.draw.rect(self.tela, (120, 220, 140), campo, 2, border_radius=10)
+        pisca = "|" if int(time.time() * 2) % 2 == 0 else " "
+        self.texto(txt + pisca if txt else ("toque aqui e escreva o nome do amigo" if self.toque else
+                                            "escreva o nome do amigo"),
+                   (campo.x + 14, campo.y + 12), self.f_med2, (245, 240, 230) if txt else (130, 125, 120))
+        if self.click and campo.collidepoint(pygame.mouse.get_pos()) and NAVEGADOR:
+            try:
+                import platform
+                r_ = platform.window.prompt("Nome do amigo:", txt or "")
+                if r_ is not None and str(r_) not in ("null", "undefined"):
+                    txt = str(r_).strip()[:16]
+            except Exception:
+                pass
+        self.amigo_txt = txt
+        pedir = self.botao_peq("Pedir amizade", pygame.Rect(campo.right + 12, campo.y + 2, 228, 50), (40, 110, 60),
+                               ativo=bool(txt.strip()))
+        if (pedir or pygame.K_RETURN in self.teclas) and txt.strip():
+            nome_ = txt.strip()
+            textos = {"ok": f"Pedido enviado para {nome_}! Quando aceitar, vocês viram amigos.",
+                      "aceita": f"{nome_} já tinha te pedido: agora vocês são amigos!",
+                      "nao_existe": f"Não existe ninguém com o nome \"{nome_}\".",
+                      "voce": "Esse é você!", "ja_amigos": f"Você e {nome_} já são amigos.",
+                      "ja_pediu": f"Você já pediu. Espere {nome_} aceitar.",
+                      "muitos": "Você já tem pedidos demais esperando.",
+                      "sem_nome": "Seu nome ainda não foi registrado. Espere um pouco e tente de novo."}
+
+            def chegou(ok, r):
+                self.msg_amigos = (textos.get(r, "Sem internet: não deu para mandar o pedido.") if ok else
+                                   "Sem internet: não deu para mandar o pedido.", time.time())
+                self.t_amigos = 0
+            self.online.chamar("pedir_amizade", {"p_chave": self.recorde["chave"], "p_amigo": nome_}, chegou)
+            self.amigo_txt = ""
+        ma = self.__dict__.get("msg_amigos")
+        if ma and time.time() - ma[1] < 8:
+            self.texto(ma[0], (W // 2, 290), self.f_med2, (255, 230, 150), centro=True)
+        # tres colunas: pedidos recebidos, amigos, pedidos enviados
+        a = self.amigos or {}
+        cols = [("PEDIDOS PARA VOCÊ", W // 2 - 400), ("SEUS AMIGOS", W // 2 - 130), ("ESPERANDO ACEITAR", W // 2 + 140)]
+        for titulo, x in cols:
+            self.painel(pygame.Rect(x, 320, 260, 300), 200)
+            self.texto(titulo, (x + 130, 330), self.f_peq, (255, 220, 140), centro=True)
+        for i, de in enumerate(a.get("pedidos", [])[:6]):
+            y = 360 + i * 42
+            self.texto(de, (W // 2 - 390, y + 8), self.f_peq, (235, 235, 235))
+            if self.botao_peq("Sim", pygame.Rect(W // 2 - 240, y, 50, 34), (40, 110, 60)):
+                self.responder_amizade(de, True)
+            if self.botao_peq("Não", pygame.Rect(W // 2 - 186, y, 50, 34), (90, 40, 34)):
+                self.responder_amizade(de, False)
+        for i, am in enumerate(a.get("amigos", [])[:6]):
+            y = 360 + i * 42
+            pygame.draw.circle(self.tela, (60, 230, 90) if am.get("online") else (90, 90, 90), (W // 2 - 112, y + 17), 6)
+            self.texto(am.get("nick", ""), (W // 2 - 98, y + 8), self.f_peq,
+                       (235, 235, 235) if am.get("online") else (170, 170, 170))
+        if a.get("amigos"):
+            self.texto("verde = jogando agora", (W // 2, 594), self.f_peq, (150, 200, 150), centro=True)
+        for i, para in enumerate(a.get("enviados", [])[:6]):
+            self.texto(para, (W // 2 + 152, 368 + i * 42), self.f_peq, (180, 180, 180))
+        self.texto("Logo vai dar para JOGAR JUNTO com os amigos no mesmo mundo!", (W // 2, 640), self.f_peq,
+                   (200, 200, 200), centro=True)
+        if self.botao("Voltar", W // 2, 662, w=260):
             self.estado = "menu"
 
     def tela_menu(self, dt):
         self.som_heli()  # fora do jogo: para o barulho da helice
-        if (not self.nick() or nome_proibido(self.nick())) and "--teste" not in sys.argv:  # sem nome ou nome feio
+        if (not self.nick() or nome_proibido(self.nick()) or self.__dict__.get("nome_em_uso") == self.nick()) \
+                and "--teste" not in sys.argv:  # sem nome, nome feio, ou nome que ja e de outra pessoa
             self.estado = "nome"
             return
         self.desenhar_fundo_menu(dt)
@@ -754,6 +941,12 @@ class Jogo:
         y += 64
         if self.botao("Como jogar", W // 2, y):
             self.estado = "como"
+        y += 64
+        n_ped = len([d for d in (self.amigos or {}).get("pedidos", [])])
+        if self.botao(f"Amigos ({n_ped} novo{'s' if n_ped > 1 else ''})" if n_ped else "Amigos", W // 2, y):
+            self.estado = "amigos"
+            self.t_amigos = 0
+            return
         y += 64
         if self.botao("Trocar meu nome", W // 2, y):
             self.nick_txt = self.nick()

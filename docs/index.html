@@ -39,12 +39,12 @@ async def custom_site():
     # unpack filesystem from compressed archive into work dir
     if platform.window.location.host.find('.itch.zone')>0:
         import zipfile
-        async with platform.fopen("versao_web.apk?v=1795884749", "rb") as archive:
+        async with platform.fopen("versao_web.apk?v=1795885823", "rb") as archive:
             with zipfile.ZipFile(archive) as zip_ref:
                 zip_ref.extractall(appdir.as_posix())
     else:
         import tarfile
-        async with platform.fopen("versao_web.tar.gz?v=1795884749", "rb") as archive:
+        async with platform.fopen("versao_web.tar.gz?v=1795885823", "rb") as archive:
             tar = tarfile.open(fileobj=archive, mode="r:gz")
             tar.extractall(path=appdir.as_posix(), filter='tar')
             tar.close()
@@ -622,6 +622,24 @@ document.getElementById("ts-voltar").onclick = function () { location.reload(); 
   font: 24px sans-serif; padding: 24px; }
 @media (orientation: portrait) and (pointer: coarse) { #girar { display: flex; } }
 </style>
+
+<script>
+// servidor do jogo (nomes unicos e amizades): o jogo pede, a resposta fica guardada ate o jogo pegar
+window.supaRes = {};
+window.supaRpc = function (id, fn, args) {
+    fetch("https://unhrkhisgyguqiezahgf.supabase.co/rest/v1/rpc/" + fn, {method: "POST",
+        headers: {"apikey": "sb_publishable_mbKUph-vCY6eXbZXoSjLTw_wBgOa7Jr", "Content-Type": "application/json"},
+        body: String(args)})
+      .then(r => r.text().then(t => { window.supaRes[id] = JSON.stringify({ok: r.ok, txt: t}); }))
+      .catch(e => { window.supaRes[id] = JSON.stringify({ok: false, txt: JSON.stringify(String(e))}); });
+};
+window.supaPegar = function (id) {
+    const v = window.supaRes[id];
+    if (v === undefined) return "";
+    delete window.supaRes[id];
+    return v;
+};
+</script>
 
 <script>
 // salva o mundo num arquivo (vai para a pasta Downloads)
