@@ -141,12 +141,56 @@ ARMAS = [
          balas=1, alcance=1800, recarga=2.0, ruido=600, auto=False, silencia=True, fura=8, loja=400,
          desc="Atravessa 8 zumbis. 10 tiros no pente."),
 ]
+# ARMAS DE CADA LUGAR: so aparecem no capitulo delas (nas caixas, bunkers e zumbis).
+# base = arma que ela parece (desenho e som), cor = cor dela. congela = zumbi fica lento; queima = fogo/veneno
+ARMAS_LUGAR = {}
+for _cap, _base, _cor, _a in (
+    (2, "katana", (160, 90, 230), dict(id="foice", nome="Foice Sombria", melee=True, dano=95, cd=0.5, alcance=84, ruido=0)),
+    (2, "besta", (160, 90, 230), dict(id="arco_sombrio", nome="Arco Sombrio", melee=False, mun="flecha", pente=3, dano=120,
+                                      cd=0.3, disp=0.01, balas=1, alcance=1000, recarga=1.2, ruido=20, auto=False,
+                                      silencia=False, fura=2)),
+    (3, "machado", (150, 220, 255), dict(id="picareta", nome="Picareta de Gelo", melee=True, dano=90, cd=0.6, alcance=62,
+                                         ruido=40, congela=True)),
+    (3, "fuzil", (150, 220, 255), dict(id="fuzil_gelo", nome="Fuzil Congelante", melee=False, mun="556", pente=25, dano=32,
+                                       cd=0.12, disp=0.04, balas=1, alcance=900, recarga=2.0, ruido=900, auto=True,
+                                       silencia=False, fura=1, congela=True)),
+    (4, "facao", (255, 160, 60), dict(id="cimitarra", nome="Cimitarra do Deserto", melee=True, dano=85, cd=0.34, alcance=66,
+                                      ruido=0)),
+    (4, "minigun", (255, 140, 40), dict(id="lanca_chamas", nome="Lança-Chamas", melee=False, mun="12", pente=40, dano=10,
+                                        cd=0.07, disp=0.22, balas=3, alcance=300, recarga=2.4, ruido=700, auto=True,
+                                        silencia=False, fura=2, queima=True)),
+    (5, "machado", (130, 255, 70), dict(id="machado_toxico", nome="Machado Tóxico", melee=True, dano=110, cd=0.65, alcance=62,
+                                        ruido=40, queima=True)),
+    (5, "espingarda", (130, 255, 70), dict(id="lanca_acido", nome="Lança-Ácido", melee=False, mun="12", pente=8, dano=26,
+                                           cd=0.5, disp=0.12, balas=6, alcance=480, recarga=2.2, ruido=900, auto=False,
+                                           silencia=False, fura=0, queima=True)),
+    (6, "besta", (120, 160, 80), dict(id="arpao", nome="Arpão do Pântano", melee=False, mun="flecha", pente=1, dano=260,
+                                      cd=0.3, disp=0.005, balas=1, alcance=1100, recarga=1.4, ruido=30, auto=False,
+                                      silencia=False, fura=4)),
+    (6, "taco", (120, 160, 80), dict(id="clava", nome="Clava de Raiz", melee=True, dano=120, cd=0.55, alcance=66, ruido=40,
+                                     empurra=True)),
+    (7, "katana", (225, 235, 255), dict(id="espada_fantasma", nome="Espada Fantasma", melee=True, dano=170, cd=0.3,
+                                        alcance=80, ruido=0)),
+    (7, "pistola", (225, 235, 255), dict(id="pistola_espectral", nome="Pistola Espectral", melee=False, mun="9mm", pente=18,
+                                         dano=65, cd=0.16, disp=0.02, balas=1, alcance=900, recarga=1.2, ruido=150,
+                                         auto=False, silencia=False, fura=4)),
+    (8, "katana", (255, 70, 40), dict(id="tridente", nome="Tridente Infernal", melee=True, dano=230, cd=0.42, alcance=92,
+                                      ruido=0, queima=True)),
+    (8, "rpg", (255, 70, 40), dict(id="canhao_infernal", nome="Canhão Infernal", melee=False, mun="foguete", pente=3,
+                                   dano=360, cd=0.6, disp=0.01, balas=1, alcance=950, recarga=2.6, ruido=1800, auto=False,
+                                   silencia=False, fura=0, explode=True)),
+):
+    _a["capitulo"] = _cap
+    ARMAS.append(_a)
+    ARMAS_LUGAR[_a["id"]] = (_cap, _base, _cor)
+    ITENS[_a["id"]] = _a["nome"]
 ARMAS.append(dict(id="maos", nome="Sem arma", melee=True, dano=10, cd=0.4, alcance=42, ruido=0, escondida=True))
 ARMA_IDX = {a["id"]: i for i, a in enumerate(ARMAS)}
 ARMAS_IDS = set(ARMA_IDX) - {"maos"}
 # ordem das armas na barra e na rodinha do mouse: primeiro as de mao, depois as de tiro, da mais fraca para a mais forte
 ORDEM_ARMAS = ["maos", "faca", "taco", "facao", "machado", "katana", "pistola", "revolver", "smg", "espingarda",
                "fuzil", "rifle", "besta", "minigun", "rpg", "dragao", "dourado"]
+ORDEM_ARMAS += [a for a in ARMAS_LUGAR]  # as armas dos lugares vem depois
 
 
 def ordem_arma(i):
@@ -223,7 +267,8 @@ NIVEL_MAX = 3
 MOCHILA_EXTRA = 40      # espaco a mais por nivel de reforco da mochila
 # quanto a tela treme em cada tiro
 TREMOR = {"revolver": 5, "pistola": 2.5, "espingarda": 8, "fuzil": 2.2, "rifle": 9, "smg": 1.8, "besta": 1.5, "minigun": 2,
-          "dragao": 9, "dourado": 9, "rpg": 16}
+          "dragao": 9, "dourado": 9, "rpg": 16, "fuzil_gelo": 2.5, "lanca_chamas": 1.5, "lanca_acido": 7,
+          "arpao": 3, "arco_sombrio": 1.5, "pistola_espectral": 3, "canhao_infernal": 18}
 ARMA_IDX = {a["id"]: i for i, a in enumerate(ARMAS)}
 ARMAS_IDS = set(ARMA_IDX)
 

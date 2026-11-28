@@ -264,7 +264,10 @@ def _boneco(corpo, pele, cabelo, arma=None, zumbi=False, rnd=None, ombro=13):
                 pygame.draw.line(s, tom(pele, -25), (c, y), (c + 9, y + lado * 2), 6)
                 pygame.draw.line(s, pele, (c, y), (c + 8, y + lado * 2), 4)
                 pygame.draw.circle(s, pele, (c + 10, y + lado * 2), 3)
-        elif arma in ("faca", "machado", "facao", "katana", "taco"):
+        elif arma in ("faca", "machado", "facao", "katana", "taco") or (arma in _armas_lugar() and
+                                                                         _armas_lugar()[arma][1] in ("machado", "facao", "katana", "taco")):
+            cor_lugar = _armas_lugar()[arma][2] if arma in _armas_lugar() else None
+            arma = _armas_lugar()[arma][1] if arma in _armas_lugar() else arma
             pygame.draw.line(s, tom(pele, -25), (c, c + ombro - 3), (c + 14, c + ombro - 6), 6)
             pygame.draw.line(s, pele, (c, c + ombro - 3), (c + 13, c + ombro - 6), 4)
             pygame.draw.line(s, tom(pele, -25), (c, c - ombro + 3), (c + 6, c - ombro + 7), 6)
@@ -288,6 +291,9 @@ def _boneco(corpo, pele, cabelo, arma=None, zumbi=False, rnd=None, ombro=13):
                 pygame.draw.line(s, (120, 86, 54), (c + 6, c + ombro - 2), (c + 32, c + ombro - 8), 4)
                 pygame.draw.polygon(s, (170, 175, 182), [(c + 27, c + ombro - 15), (c + 35, c + ombro - 14),
                                                           (c + 33, c + ombro - 4), (c + 27, c + ombro - 6)])
+            if cor_lugar:  # brilho da cor do lugar na lamina
+                pygame.draw.line(s, cor_lugar, (c + 20, c + ombro - 8), (c + 38, c + ombro - 11), 3)
+                pygame.draw.circle(s, cor_lugar, (c + 38, c + ombro - 11), 3)
         else:
             comp = COMP_ARMA.get(arma, 16)
             larg = {"pistola": 4, "espingarda": 5, "fuzil": 5, "rifle": 4, "smg": 5, "besta": 4, "minigun": 8,
@@ -324,6 +330,11 @@ def _boneco(corpo, pele, cabelo, arma=None, zumbi=False, rnd=None, ombro=13):
         pygame.draw.circle(s, (220, 40, 30), (hx + 5, c - 2), 2)
         pygame.draw.circle(s, (220, 40, 30), (hx + 5, c + 2), 2)
     return contorno(vivo(s, 1.35, 1.06))
+
+
+def _armas_lugar():
+    from config import ARMAS_LUGAR
+    return ARMAS_LUGAR
 
 
 def sprite_jogador(arma):
@@ -431,7 +442,13 @@ def desenha_icone(s, item, x, y, k=1.0):
     if img is None:
         tam = int(64 * k) + 8
         img = pygame.Surface((tam, tam), pygame.SRCALPHA)
-        _desenha_icone_bruto(img, item, tam // 2, tam // 2, k)
+        from config import ARMAS_LUGAR
+        if item in ARMAS_LUGAR:  # arma de um lugar: o icone da arma base, pintado
+            _, base, cor = ARMAS_LUGAR[item]
+            _desenha_icone_bruto(img, base, tam // 2, tam // 2, k)
+            _pintar(img, cor)
+        else:
+            _desenha_icone_bruto(img, item, tam // 2, tam // 2, k)
         _CACHE_ICONE[chave] = img
     s.blit(img, (int(x) - img.get_width() // 2, int(y) - img.get_height() // 2))
 
@@ -614,9 +631,29 @@ def _desenha_icone_bruto(s, item, x, y, k=1.0):
 # ------------------------------------------------------------------ armas de fogo (desenho detalhado)
 COMP_ARMA = {"pistola": 17, "revolver": 21, "smg": 23, "espingarda": 35, "fuzil": 35, "rifle": 40, "besta": 26,
              "minigun": 38, "dragao": 34, "dourado": 42, "rpg": 40}
+from config import ARMAS_LUGAR as _AL  # armas dos lugares: mesmo tamanho da arma base
+for _k, (_c, _b, _cor) in _AL.items():
+    COMP_ARMA.setdefault(_k, COMP_ARMA.get(_b, 16))
+
+
+def _pintar(img, cor):
+    img.fill((cor[0] // 2 + 128, cor[1] // 2 + 128, cor[2] // 2 + 128, 255), special_flags=pygame.BLEND_RGBA_MULT)
+    img.fill((cor[0] // 4, cor[1] // 4, cor[2] // 4, 0), special_flags=pygame.BLEND_RGBA_ADD)
+    return img
 
 
 def desenha_arma(s, arma, x, y, k=1.0):
+    from config import ARMAS_LUGAR
+    if arma in ARMAS_LUGAR:  # arma de um lugar: desenha a arma base e pinta da cor do lugar
+        _, base, cor = ARMAS_LUGAR[arma]
+        tmp = pygame.Surface((int(60 * k) + 8, int(40 * k) + 8), pygame.SRCALPHA)
+        comp = desenha_arma(tmp, base, 4, int(20 * k) + 4, k)
+        s.blit(_pintar(tmp, cor), (int(x) - 4, int(y - 20 * k) - 4))
+        return comp
+    return _desenha_arma(s, arma, x, y, k)
+
+
+def _desenha_arma(s, arma, x, y, k=1.0):
     """Arma deitada, coronha na esquerda (x) e cano na direita, no meio da altura y."""
     def R(a, b, w, h):
         return pygame.Rect(int(x + a * k), int(y + b * k), max(1, int(round(w * k))), max(1, int(round(h * k))))

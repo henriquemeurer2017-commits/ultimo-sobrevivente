@@ -192,6 +192,9 @@ class Jogo:
                            ("minigun", "fuzil"), ("dragao", "espingarda"), ("dourado", "rifle"), ("rpg", "espingarda")):
             if novo not in self.sons and base in self.sons:
                 self.sons[novo] = self.sons[base]
+        for novo, (_, base, _) in ARMAS_LUGAR.items():
+            if novo not in self.sons and base in self.sons:
+                self.sons[novo] = self.sons[base]
         self.rnd = random.Random()
         r = random.Random(42)
         self.spr_z = {"normal": [G.sprite_zumbi(r, "normal") for _ in range(16)],
@@ -1208,6 +1211,7 @@ class Jogo:
         for i in d["abertos"]:
             if i < len(m.moveis):
                 m.moveis[i]["aberto"] = True
+        self.armas_do_lugar()  # as armas deste capitulo nas caixas que ainda estao fechadas
         for i in d["pegos"]:
             if i < len(m.itens_chao):
                 m.itens_chao[i]["pego"] = True
@@ -1727,6 +1731,26 @@ class Jogo:
                             self.msg("Mochila cheia: o resto ficou no baú.", (255, 170, 120))
         self.texto("O baú fica na sua base: guarde aqui o que não cabe na mochila.  (E ou ESC fecha)",
                    (W // 2, 672), self.f_peq, (200, 195, 180), centro=True)
+
+    def armas_do_lugar(self):
+        """Coloca as armas deste capitulo nas caixas fechadas (sempre igual para o mesmo mundo)."""
+        armas_aqui = [k for k, v in ARMAS_LUGAR.items() if v[0] == self.capitulo]
+        m = self.mundo
+        if not armas_aqui or not m:
+            return
+        rnd = random.Random(m.seed * 13 + self.capitulo)
+        for mv in m.moveis[:self.n_moveis_base]:
+            ch = {"arsenal": 1.0, "militar": 0.35, "vitrine": 0.3}.get(mv["tipo"], 0.035)
+            sorte = rnd.random()
+            escolha = rnd.choice(armas_aqui)
+            if mv["aberto"] or sorte >= ch:
+                continue
+            if mv["tipo"] == "arsenal":
+                for k in armas_aqui:
+                    if not any(it[0] == k for it in mv["itens"]):
+                        mv["itens"].append([k, 1])
+            elif not any(it[0] == escolha for it in mv["itens"]):
+                mv["itens"].append([escolha, 1])
 
     def cap(self):
         return CAPITULOS.get(self.capitulo, CAPITULOS[1])
@@ -3286,6 +3310,11 @@ class Jogo:
         self.som("espingarda", 1.0)
 
     def ferir_zumbi(self, z, dano, ang):
+        a_ = ARMAS[ARMA_IDX.get(self.arma, 0)]
+        if a_.get("congela"):
+            z.t_frio = 2.5
+        if a_.get("queima"):
+            z.t_fogo = 3.0
         if z.tipo == "bombeiro":  # roupa grossa de bombeiro: metade do dano
             dano *= 0.5
         if z.estado != "perseguir" and getattr(z, "viu", 0) <= 0:  # nao te viu: ATAQUE SURPRESA
@@ -3379,6 +3408,10 @@ class Jogo:
                 self.drop_id += 1
                 self.mundo.add_item_chao(dict(id=self.drop_id, x=z.x + random.uniform(-18, 18),
                                               y=z.y + random.uniform(-18, 18), item=item, q=1))
+        armas_aqui = [k for k, v in ARMAS_LUGAR.items() if v[0] == self.capitulo]
+        if armas_aqui and random.random() < (0.10 if z.tipo in AVISO_ZUMBI else 0.015):
+            self.drop_id += 1
+            self.mundo.add_item_chao(dict(id=self.drop_id, x=z.x + 10, y=z.y, item=random.choice(armas_aqui), q=1))
         if random.random() < 0.12:
             item, q = sortear(random, LOOT_ZUMBI, 1)[0]
             self.drop_id += 1
@@ -3628,6 +3661,8 @@ class Jogo:
         # arma
         self.cd -= dt
         a = self.arma_atual()
+        if a["melee"]:  # trocou para arma de mao no meio da recarga
+            self.recarga_t = 0
         if self.recarga_t > 0:
             self.recarga_t -= dt
             if self.recarga_t <= 0:
@@ -3933,6 +3968,15 @@ class Jogo:
             z.t_ataque -= dt
             z.t_pensar -= dt
             self.dano_arame(z, dt)
+            if getattr(z, "t_fogo", 0) > 0:  # fogo ou veneno das armas dos lugares
+                z.t_fogo -= dt
+                z.hp -= 22 * dt
+                if random.random() < dt * 10:
+                    self.particula(z.x, z.y, random.uniform(-20, 20), random.uniform(-50, -10), 0.4,
+                                   random.choice([(255, 150, 40), (255, 90, 30)]) if self.arma != "machado_toxico" and
+                                   self.arma != "lanca_acido" else (140, 255, 70), 3, "f")
+            if getattr(z, "t_frio", 0) > 0:
+                z.t_frio -= dt
             if z.tipo in ("cuspidor", "gritador"):
                 self.especial(z, d, dt)
             if z.tipo in AVISO_ZUMBI and d < 480:
@@ -4000,6 +4044,8 @@ class Jogo:
                 else:
                     vel = z.vel if z.estado == "perseguir" else z.vel * 0.8
                     vel *= self.no_arame(z, dt)
+                    if getattr(z, "t_frio", 0) > 0:  # congelado: anda bem devagar
+                        vel *= 0.4
                     if z.estado == "perseguir" and d < p.r + z.r + 2:
                         vel = 0  # ja encostou em voce: nao entra dentro do seu corpo
                     ang_ = math.atan2(ay, ax)
@@ -4461,11 +4507,8 @@ class Jogo:
 
     def ir_capitulo(self, prox):
         """Depois de zerar: voce e o Thor vao para o proximo capitulo. Mundo novo, mesmas coisas na mochila."""
-        leva = dict(inv=dict(self.inv), armas=list(self.armas), pente=dict(self.pente), silen=list(self.silen),
-                    arma=self.arma, niveis=dict(self.niveis), miras=list(self.miras),
-                    reforco_mochila=self.reforco_mochila, nivel_mochila=self.nivel_mochila, colete=self.colete,
-                    capacete=self.capacete, calca=self.calca, nivel_lanterna=self.nivel_lanterna,
-                    dificuldade=self.dificuldade, dono=self.dono, mochila_infinita=self.mochila_infinita,
+        # na queda voce PERDE TUDO: so ficam a AK, a pistola e a faca
+        leva = dict(dificuldade=self.dificuldade, dono=self.dono, mochila_infinita=self.mochila_infinita,
                     moedas=self.moedas, nome=self.__dict__.get("nome_mundo", "Meu mundo"), mortes=self.mortes)
         cao = self.cao
         tinha_thor = bool(cao and cao.get("amigo"))
@@ -4486,6 +4529,13 @@ class Jogo:
             self.inv.pop("peca", None)
             self.capitulo = prox
             self.radio_consertado = False
+            self.armas = sorted(["faca", "pistola", "fuzil"], key=ordem_arma)
+            self.pente = {"pistola": 15, "fuzil": 30}
+            self.inv["9mm"] = 15
+            self.inv["556"] = 30
+            self.arma = "fuzil"
+            self.armas_do_lugar()
+            self.cair_na_cidade()
             self.fechar_portas_metro()
             self.cache_chao.clear()
             self.cache_copa.clear()
@@ -4496,6 +4546,25 @@ class Jogo:
             self.comecar_queda(bool(thor))
             self.salvar()
         self.comecar_carga(passos())
+
+    def cair_na_cidade(self):
+        """O helicoptero cai no meio de uma cidade (a mais perto do comeco do mapa)."""
+        m = self.mundo
+        p = self.p
+        cids = [c for c in m.cidades if c["tipo"] in ("cidade", "metropole")] or m.cidades
+        if not cids:
+            return
+        sx, sy = m.inicio
+        c = min(cids, key=lambda c: math.hypot(c["x"] * T - sx, c["y"] * T - sy))
+        cx, cy = c["x"] * T, c["y"] * T
+        for raio in range(0, 1600, 24):
+            for k in range(max(1, raio // 12)):
+                a = k / max(1, raio // 12) * 6.283
+                x, y = cx + math.cos(a) * raio, cy + math.sin(a) * raio
+                if not m.bloqueado(x, y, 40) and m.tile_px(x, y) not in SOLIDO:
+                    p.x, p.y = x, y
+                    self.cam = [x, y]
+                    return
 
     def comecar_queda(self, thor):
         """Cena: o helicoptero vem caindo, girando e soltando fumaca, e bate no chao. Voces saem dos destrocos."""
@@ -4593,7 +4662,11 @@ class Jogo:
                 self.msg("O THOR ESTÁ VIVO! A luz roxa trouxe ele de volta!", (255, 220, 140))
             else:
                 self.msg("O Thor saiu junto! Ele está do seu lado, abanando o rabo.", (255, 220, 140))
-        self.msg(f"Esse lugar é estranho... {self.cap()['desc']}", self.cap()["cor"])
+        self.msg("Na queda você PERDEU suas coisas! Só ficou a AK, a pistola e a faca.", (255, 200, 150))
+        self.msg(f"Vocês caíram no meio de uma CIDADE... {self.cap()['desc']}", self.cap()["cor"])
+        armas_aqui = [ITENS[k] for k, v in ARMAS_LUGAR.items() if v[0] == self.capitulo]
+        if armas_aqui:
+            self.msg("Armas deste lugar para achar: " + " e ".join(armas_aqui) + "!", (255, 230, 150))
         self.msg(f"Ache as 5 peças do rádio de novo e chame o resgate. Zerando: +{self.cap()['moedas']} MOEDAS!",
                  (255, 220, 110))
 
@@ -5713,14 +5786,17 @@ class Jogo:
                 self.f_mini = fm
                 self.texto(" + ".join(extras), (W - 140, H - 150), fm, (150, 210, 255), centro=True)
         x = W - 320
-        for i, aa in enumerate([ARMAS[ARMA_IDX[k]] for k in self.armas[:10]]):
-            r = pygame.Rect(x + 4 + i * 31, H - 50, 28, 30)
+        lw_ = min(31, 312 // max(1, len(self.armas)))  # TODAS as armas aparecem (com muitas, os quadradinhos ficam menores)
+        for i, aa in enumerate([ARMAS[ARMA_IDX[k]] for k in self.armas]):
+            r = pygame.Rect(x + 4 + i * lw_, H - 50, lw_ - 3, 30)
             tem = aa["id"] in self.armas
             pygame.draw.rect(tela, (60, 50, 30) if aa["id"] == self.arma else (30, 32, 36), r, border_radius=6)
             pygame.draw.rect(tela, (230, 190, 90) if aa["id"] == self.arma else (70, 70, 76), r, 1, border_radius=6)
             if tem:
-                G.desenha_icone(tela, aa["id"], r.centerx, r.centery + 1, 0.7)
-            self.texto(str((i + 1) % 10), (r.x + 3, r.y - 2), self.f_peq, (200, 200, 200) if tem else (90, 90, 90), sombra=False)
+                G.desenha_icone(tela, aa["id"], r.centerx, r.centery + 1, 0.7 * lw_ / 31)
+            if i < 10:
+                self.texto(str((i + 1) % 10), (r.x + 3, r.y - 2), self.f_peq, (200, 200, 200) if tem else (90, 90, 90),
+                           sombra=False)
         # itens rapidos
         itens = [("comida", "F"), ("agua", "G"), ("bandagem", "H"), ("kit", "J"), ("tabua", ""), ("sucata", ""),
                  ("ferramentas", ""), ("peca", "")]
