@@ -320,7 +320,8 @@ document.getElementById("ts-voltar").onclick = function () { location.reload(); 
     const app = window.matchMedia("(display-mode: fullscreen)").matches ||
                 window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
     const celular = window.matchMedia("(pointer: coarse)").matches;
-    if (app || !celular || localStorage.getItem("ultimo_nao_instalar")) return;
+    const noApp = navigator.userAgent.includes("UltimoSobreviventeApp");  // ja esta no app Android
+    if (app || noApp || !celular || localStorage.getItem("ultimo_nao_instalar")) return;
     const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) ||
                 (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     const caixa = document.getElementById("instalar");
@@ -331,7 +332,13 @@ document.getElementById("ts-voltar").onclick = function () { location.reload(); 
         e.stopPropagation(); fechar(); localStorage.setItem("ultimo_nao_instalar", "1"); };
     document.getElementById("in-sim").onclick = e => {
         e.stopPropagation();
-        if (pedido) { pedido.prompt(); pedido.userChoice.finally(() => { pedido = null; fechar(); }); }
+        if (!ios) {  // Android: baixa o APP de verdade (abre sem navegador)
+            location.href = "UltimoSobrevivente.apk";
+            document.getElementById("in-como").innerHTML =
+                "Baixando o app... Abra o arquivo <b>UltimoSobrevivente.apk</b> e toque em <b>Instalar</b>. " +
+                "Se pedir, permita <b>instalar apps desta fonte</b>.";
+        }
+        else if (pedido) { pedido.prompt(); pedido.userChoice.finally(() => { pedido = null; fechar(); }); }
         else if (ios) document.getElementById("in-como").innerHTML =
             "No <b>Safari</b>: toque em <b>Compartilhar</b> (quadrado com seta ↑) e depois em <b>Adicionar à Tela de Início</b>.";
         else document.getElementById("in-como").innerHTML =

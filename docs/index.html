@@ -39,12 +39,12 @@ async def custom_site():
     # unpack filesystem from compressed archive into work dir
     if platform.window.location.host.find('.itch.zone')>0:
         import zipfile
-        async with platform.fopen("versao_web.apk?v=1795909323", "rb") as archive:
+        async with platform.fopen("versao_web.apk?v=1795909601", "rb") as archive:
             with zipfile.ZipFile(archive) as zip_ref:
                 zip_ref.extractall(appdir.as_posix())
     else:
         import tarfile
-        async with platform.fopen("versao_web.tar.gz?v=1795909323", "rb") as archive:
+        async with platform.fopen("versao_web.tar.gz?v=1795909601", "rb") as archive:
             tar = tarfile.open(fileobj=archive, mode="r:gz")
             tar.extractall(path=appdir.as_posix(), filter='tar')
             tar.close()
@@ -852,7 +852,8 @@ window.baixarMundo = function (texto, nome) {
     const app = window.matchMedia("(display-mode: fullscreen)").matches ||
                 window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
     const celular = window.matchMedia("(pointer: coarse)").matches;
-    if (app || !celular || localStorage.getItem("ultimo_nao_instalar")) return;
+    const noApp = navigator.userAgent.includes("UltimoSobreviventeApp");  // ja esta no app Android
+    if (app || noApp || !celular || localStorage.getItem("ultimo_nao_instalar")) return;
     const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) ||
                 (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     const caixa = document.getElementById("instalar");
@@ -863,7 +864,13 @@ window.baixarMundo = function (texto, nome) {
         e.stopPropagation(); fechar(); localStorage.setItem("ultimo_nao_instalar", "1"); };
     document.getElementById("in-sim").onclick = e => {
         e.stopPropagation();
-        if (pedido) { pedido.prompt(); pedido.userChoice.finally(() => { pedido = null; fechar(); }); }
+        if (!ios) {  // Android: baixa o APP de verdade (abre sem navegador)
+            location.href = "UltimoSobrevivente.apk";
+            document.getElementById("in-como").innerHTML =
+                "Baixando o app... Abra o arquivo <b>UltimoSobrevivente.apk</b> e toque em <b>Instalar</b>. " +
+                "Se pedir, permita <b>instalar apps desta fonte</b>.";
+        }
+        else if (pedido) { pedido.prompt(); pedido.userChoice.finally(() => { pedido = null; fechar(); }); }
         else if (ios) document.getElementById("in-como").innerHTML =
             "No <b>Safari</b>: toque em <b>Compartilhar</b> (quadrado com seta ↑) e depois em <b>Adicionar à Tela de Início</b>.";
         else document.getElementById("in-como").innerHTML =
