@@ -4514,6 +4514,30 @@ class Jogo:
             pass
 
     def tela_vitoria(self, dt):
+        total_ = CAPITULOS_MODO.get(self.dificuldade, 5)
+        prox_ = self.capitulo + 1
+        if prox_ <= total_ and prox_ in CAPITULOS:
+            # ainda tem capitulo: TELA PRETA e ja comeca a queda do helicoptero (sem escolher nada)
+            t0 = self.__dict__.get("vit_preta")
+            if t0 is None:
+                t0 = self.vit_preta = time.time()
+            tt = time.time() - t0
+            self.tela.fill((0, 0, 0))
+            cp = CAPITULOS[prox_]
+            a = max(0.0, min(1.0, (tt - 0.4) / 0.8)) * max(0.0, min(1.0, (3.6 - tt) / 0.6))
+            for txt_, y_, f_, cor_ in (
+                    ("Vocês foram resgatados... mas no caminho o helicóptero entrou em", H // 2 - 50, self.f_med2,
+                     (220, 215, 205)),
+                    (f"{cp['luz'].upper()}!", H // 2, self.f_grande, cp["cor"]),
+                    ("" if self.dono else f"+{self.cap()['moedas']} moedas", H // 2 + 60, self.f_med, (255, 220, 110))):
+                if txt_:
+                    img = f_.render(txt_, True, cor_)
+                    img.set_alpha(int(255 * a))
+                    self.tela.blit(img, img.get_rect(center=(W // 2, y_)))
+            if tt > 4.0:
+                self.vit_preta = None
+                self.ir_capitulo(prox_)
+            return
         self.desenhar_fundo_menu(dt)
         # o helicoptero indo embora com voce, cruzando a tela
         base = self.__dict__.get("spr_heli")
@@ -4572,7 +4596,8 @@ class Jogo:
 
     def ir_capitulo(self, prox):
         """Depois de zerar: voce e o Thor vao para o proximo capitulo. Mundo novo, mesmas coisas na mochila."""
-        # na queda voce PERDE TUDO: so ficam a AK, a pistola e a faca
+        # na queda voce PERDE TUDO: so ficam a AK, a sniper, a faca, o machado, a comida e a agua
+        comida_, agua_ = self.inv.get("comida", 0), self.inv.get("agua", 0)
         leva = dict(dificuldade=self.dificuldade, dono=self.dono, mochila_infinita=self.mochila_infinita,
                     moedas=self.moedas, nome=self.__dict__.get("nome_mundo", "Meu mundo"), mortes=self.mortes)
         cao = self.cao
@@ -4594,10 +4619,12 @@ class Jogo:
             self.inv.pop("peca", None)
             self.capitulo = prox
             self.radio_consertado = False
-            self.armas = sorted(["faca", "pistola", "fuzil"], key=ordem_arma)
-            self.pente = {"pistola": 15, "fuzil": 30}
-            self.inv["9mm"] = 15
+            self.armas = sorted(["faca", "machado", "fuzil", "rifle"], key=ordem_arma)
+            self.pente = {"fuzil": 30, "rifle": 5}
             self.inv["556"] = 30
+            self.inv["308"] = 10
+            self.inv["comida"] = max(comida_, self.inv.get("comida", 0))
+            self.inv["agua"] = max(agua_, self.inv.get("agua", 0))
             self.arma = "fuzil"
             self.silen, self.miras = [], []
             self.equipar_armas()
@@ -4727,7 +4754,7 @@ class Jogo:
                 self.msg("O THOR ESTÁ VIVO! A luz roxa trouxe ele de volta!", (255, 220, 140))
             else:
                 self.msg("O Thor saiu junto! Ele está do seu lado, abanando o rabo.", (255, 220, 140))
-        self.msg("Na queda você PERDEU suas coisas! Só ficou a AK, a pistola e a faca.", (255, 200, 150))
+        self.msg("Na queda você PERDEU suas coisas! Só ficou a AK, a sniper, a faca, o machado, a comida e a água.", (255, 200, 150))
         self.msg(f"Vocês caíram no meio de uma CIDADE... {self.cap()['desc']}", self.cap()["cor"])
         armas_aqui = [ITENS[k] for k, v in ARMAS_LUGAR.items() if v[0] == self.capitulo]
         if armas_aqui:
@@ -4833,9 +4860,12 @@ class Jogo:
             y = (b["y"] + b["h"] / 2) * T
             if i in self.revelados:
                 px, py = P(x, y)
-                pygame.draw.circle(self.tela, (30, 40, 20), (px, py), 10)
-                pygame.draw.circle(self.tela, (120, 200, 90), (px, py), 8)
-                self.texto(f"B{i + 1}", (px, py), self.f_peq, (20, 30, 10), centro=True, sombra=False)
+                if self.bunker_feito(i):  # ja revistado: so um pontinho cinza
+                    pygame.draw.circle(self.tela, (110, 110, 110), (px, py), 4)
+                else:
+                    pygame.draw.circle(self.tela, (30, 40, 20), (px, py), 10)
+                    pygame.draw.circle(self.tela, (120, 200, 90), (px, py), 8)
+                    self.texto(f"B{i + 1}", (px, py), self.f_peq, (20, 30, 10), centro=True, sombra=False)
         if m.torre:
             px, py = P((m.torre["x"] + 4.5) * T, (m.torre["y"] + 4.5) * T)
             pygame.draw.line(self.tela, (255, 80, 60), (px, py + 10), (px, py - 12), 3)
@@ -6027,6 +6057,16 @@ class Jogo:
             self.texto(f"HELICÓPTERO EM {mm}:{ss:02d}", (W // 2, 120), self.f_grande, (255, 220, 120), centro=True)
         self.desenhar_minimapa()
 
+    def bunker_feito(self, i):
+        """O bunker ja foi revistado (a caixa da peca do radio ja foi aberta)."""
+        m = self.mundo
+        cache = m.__dict__.setdefault("caixa_bunker", {})  # acha a caixa uma vez so (o mapa desenha todo quadro)
+        if i not in cache:
+            b = m.bunkers[i]
+            cache[i] = next((mv for mv in m.moveis if mv.get("predio") is b and "revela" in mv), None)
+        cx = cache[i]
+        return cx is None or cx["aberto"] or not any(it[0] == "peca" for it in cx["itens"])
+
     def objetivo(self):
         pecas = self.inv.get("peca", 0)
         if self.resgate is not None:
@@ -6070,7 +6110,9 @@ class Jogo:
         for i in self.revelados:
             b = m.bunkers[i]
             px, py = P((b["x"] + b["w"] / 2) * T, (b["y"] + b["h"] / 2) * T)
-            pygame.draw.circle(self.tela, (120, 200, 90), (int(px), int(py)), 5)
+            feito_ = self.bunker_feito(i)
+            pygame.draw.circle(self.tela, (110, 110, 110) if feito_ else (120, 200, 90), (int(px), int(py)),
+                               3 if feito_ else 5)
         for c in self.construidos:
             if c["tipo"] == "abrigo":
                 px, py = P(c["x"], c["y"])
@@ -6084,8 +6126,7 @@ class Jogo:
         else:
             for i in self.revelados:
                 b = m.bunkers[i]
-                caixa = [mv for mv in m.moveis if mv.get("predio") is b and "revela" in mv]
-                if caixa and not caixa[0]["aberto"] and any(it[0] == "peca" for it in caixa[0]["itens"]):
+                if not self.bunker_feito(i):
                     destinos.append(((b["x"] + b["w"] / 2) * T, (b["y"] + b["h"] / 2) * T, (120, 220, 90)))
         cxm = r.x + 4 + TAM / 2
         cym = r.y + 4 + TAM / 2
