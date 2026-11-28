@@ -388,6 +388,7 @@ class Mundo:
         self._escadas()
         self._metro()
         self._elevado()
+        self._bancadas_cidade()
 
         yield ("Preparando o desenho...")
         self._indexar()
@@ -1175,6 +1176,27 @@ class Mundo:
 
     def tile_px(self, x, y):
         return self.tile(int(x // T), int(y // T))
+
+    def _bancadas_cidade(self):
+        """Uma bancada dentro de um mercado, posto ou shopping de cada cidade (duas na metropole)."""
+        rnd = random.Random(self.seed + 3131)
+        for c in self.cidades:
+            if c["tipo"] not in ("cidade", "metropole"):
+                continue
+            lojas = [b for b in self.construcoes if b.get("cidade") == c["nome"] and b["tipo"] in ("mercado", "gas", "shopping")]
+            rnd.shuffle(lojas)
+            for b in lojas[:2 if c["tipo"] == "metropole" else 1]:
+                for _ in range(40):
+                    tx = rnd.randint(b["x"] + 2, b["x"] + b["w"] - 3)
+                    ty = rnd.randint(b["y"] + 2, b["y"] + b["h"] - 3)
+                    x, y = tx * T + 16, ty * T + 16
+                    if self.bloqueado(x, y, 26):
+                        continue
+                    if any((mv["x"] - x) ** 2 + (mv["y"] - y) ** 2 < 48 ** 2 for mv in self.moveis):
+                        continue
+                    self.bancadas.append(dict(x=x, y=y, cidade=c["nome"]))
+                    self.add_colisor(x, y, 16)
+                    break
 
     def add_colisor(self, x, y, r):
         self.col.setdefault(int(y // T) * N + int(x // T), []).append((x, y, r))

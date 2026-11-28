@@ -210,6 +210,9 @@ MOEDAS_ZERAR_CAP2 = 18
 # cada um e um LUGAR diferente, mais dificil, e tem um ZUMBI NOVO.
 CAPITULOS_MODO = {"facil": 3, "medio": 5, "dificil": 8}
 MAX_GRUPO = 6   # jogar junto: no maximo 6 pessoas no mesmo mundo
+TEMPO_CAIDO = 30.0      # jogar junto: quanto tempo o amigo fica caido esperando alguem levantar ele
+TEMPO_LEVANTAR = 5.0    # quanto tempo segurando E do lado dele para levantar
+CUSTO_REVIVER = {"sucata": 1}   # reviver um amigo morto na bancada
 CAPITULOS = {
     1: dict(nome="O Começo", cor=(140, 230, 150), mult=None, soma=None, zumbi=None, moedas=6,
             desc="", luz=""),

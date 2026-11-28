@@ -361,6 +361,7 @@ class Jogo:
         if not piloto:
             self.cuidar_online(dt)
             self.cuidar_grupo(dt)
+            self.desenhar_caido()
             self.desenhar_mic()
             self.desenhar_convite()
         pygame.display.flip()
@@ -987,6 +988,25 @@ class Jogo:
             self.estado = self.__dict__.get("amigos_volta") or "menu"
             self.amigos_volta = None
 
+    def desenhar_caido(self):
+        """Aviso grande quando voce esta caido ou morto (assistindo os amigos)."""
+        if self.estado != "jogo":
+            return
+        caido = self.__dict__.get("caido")
+        if caido is None and not self.__dict__.get("espectador"):
+            return
+        sh = pygame.Surface((W, 120), pygame.SRCALPHA)
+        sh.fill((60, 0, 0, 170))
+        self.tela.blit(sh, (0, H // 2 - 170))
+        if caido is not None:
+            self.texto(f"VOCÊ CAIU!  {int(caido) + 1}s", (W // 2, H // 2 - 160), self.f_grande, (255, 110, 100), centro=True)
+            self.texto("Um amigo tem que vir aqui e segurar E por 5 segundos para te levantar.", (W // 2, H // 2 - 100),
+                       self.f_med2, (255, 230, 220), centro=True)
+        else:
+            self.texto("VOCÊ MORREU", (W // 2, H // 2 - 160), self.f_grande, (230, 160, 150), centro=True)
+            self.texto(f"Assistindo {self.__dict__.get('assistindo') or 'seus amigos'}. Um amigo pode te reviver numa BANCADA "
+                       f"(1 sucata).", (W // 2, H // 2 - 100), self.f_med2, (255, 230, 220), centro=True)
+
     def desenhar_mic(self):
         """Botao do microfone: aparece quando tem amigo no seu mundo. Clica liga, clica de novo desliga."""
         self.rect_mic = None
@@ -1046,6 +1066,9 @@ class Jogo:
         agora = time.time()
         for m in self.grupo.pegar():
             d = m.get("payload") or {}
+            if m.get("event") == "reviver" and d.get("para") == self.nick():
+                self.fui_revivido(d)
+                continue
             if m.get("event") == "pos" and d.get("nick") and d.get("nick") != self.nick():
                 d["t"] = agora
                 novo = d["nick"] not in self.outros
@@ -1077,7 +1100,84 @@ class Jogo:
             p = self.p
             self.grupo.enviar("pos", {"nick": self.nick(), "x": round(p.x, 1), "y": round(p.y, 1),
                                       "ang": round(p.ang, 2), "arma": self.arma, "vida": round(p.vida),
-                                      "seed": self.mundo.seed, "cap": self.capitulo})
+                                      "seed": self.mundo.seed, "cap": self.capitulo,
+                                      "caido": round(self.caido, 1) if self.__dict__.get("caido") is not None else 0,
+                                      "morto": bool(self.__dict__.get("espectador"))})
+
+    # ---------------------------------------------------------------- amigo caido e reviver
+    def cuidar_caido(self, dt):
+        """Jogando junto: quando a vida acaba voce CAI (30s). Um amigo levanta em 5s. Se ninguem levantar, voce
+        morre e fica ASSISTINDO os amigos ate alguem te reviver numa bancada. Devolve True = nao joga este quadro."""
+        p = self.p
+        amigos = self.outros_aqui()
+        if self.__dict__.get("espectador"):
+            if not amigos:  # todo mundo saiu: ai morre de verdade
+                self.espectador = False
+                p.vida = 0
+                return False
+            vivo = next((o for o in amigos if not o.get("caido") and not o.get("morto")), amigos[0])
+            self.cam[0] += (vivo.get("x", p.x) - self.cam[0]) * min(1, dt * 4)
+            self.cam[1] += (vivo.get("y", p.y) - self.cam[1]) * min(1, dt * 4)
+            self.assistindo = vivo.get("nick")
+            return True
+        if self.__dict__.get("caido") is not None:
+            if not amigos:
+                self.caido = None
+                return False
+            self.caido -= dt
+            p.vida = 0
+            if self.caido <= 0:
+                self.caido = None
+                self.espectador = True
+                self.msg("Você MORREU... Seus amigos podem te reviver numa BANCADA (1 sucata). Enquanto isso, assista eles!",
+                         (255, 150, 140))
+            self.cam[0] += (p.x - self.cam[0]) * min(1, dt * 6)
+            self.cam[1] += (p.y - self.cam[1]) * min(1, dt * 6)
+            return True
+        if p.vida <= 0 and amigos and not self.__dict__.get("piloto"):
+            p.vida = 0
+            self.caido = TEMPO_CAIDO
+            self.acao = None
+            self.dirigindo and self.sair_carro()
+            self.msg(f"VOCÊ CAIU! Um amigo tem {int(TEMPO_CAIDO)} segundos para te levantar.", (255, 120, 110))
+            self.som("dor", 1.0)
+            return True
+        return False
+
+    def fui_revivido(self, d):
+        p = self.p
+        de = d.get("de", "Um amigo")
+        if self.__dict__.get("caido") is not None:
+            self.caido = None
+            p.vida = 35
+            self.msg(f"{de} te LEVANTOU! Corre!", (150, 255, 170))
+        elif self.__dict__.get("espectador"):
+            self.espectador = False
+            p.x, p.y = d.get("x", p.x), d.get("y", p.y)
+            self.cam = [p.x, p.y]
+            p.vida = 50
+            p.fome = max(p.fome, 50)
+            p.sede = max(p.sede, 50)
+            self.msg(f"{de} te REVIVEU na bancada!", (150, 255, 170))
+        self.som("pegar", 0.8)
+
+    def amigo_caido_perto(self):
+        p = self.p
+        for o in self.outros_aqui():
+            if o.get("caido") and math.hypot(o.get("x", 0) - p.x, o.get("y", 0) - p.y) < 70:
+                return o
+        return None
+
+    def reviver_na_bancada(self, nick, banc):
+        """Na bancada: gasta 1 sucata e o amigo morto volta aqui do lado."""
+        if any(self.inv.get(k, 0) < q for k, q in CUSTO_REVIVER.items()) and not self.__dict__.get("mochila_infinita"):
+            self.msg("Precisa de 1 SUCATA (metal) para reviver.", (255, 170, 140))
+            return
+        for k, q in CUSTO_REVIVER.items():
+            self.inv[k] = self.inv.get(k, 0) - q
+        self.grupo.enviar("reviver", {"para": nick, "de": self.nick(), "x": banc["x"] + 40, "y": banc["y"] + 30})
+        self.msg(f"Você reviveu {nick}! Ele apareceu do lado da bancada.", (150, 255, 170))
+        self.som("golpe", 0.6)
 
     def convidar_amigo(self, amigo):
         def chegou(ok, r):
@@ -2625,6 +2725,15 @@ class Jogo:
         if self.botao_peq("Fechar (E)", pygame.Rect(caixa.right - 120, caixa.y + 16, 104, 36)):
             self.estado = "jogo"
             return
+        mortos = [o for o in self.outros_aqui() if o.get("morto")]
+        if mortos:  # jogando junto: reviver amigo morto aqui (1 sucata)
+            bx_ = caixa.right - 360
+            self.texto("REVIVER AMIGO (1 sucata):", (bx_, caixa.y + 14), self.f_peq, (150, 255, 170))
+            for k_, o in enumerate(mortos[:3]):
+                if self.botao_peq(f"Reviver {o.get('nick', '?')[:10]}", pygame.Rect(bx_ + k_ * 120, caixa.y + 36, 114, 34),
+                                  (40, 110, 60)):
+                    self.reviver_na_bancada(o.get("nick"), self.__dict__.get("bancada_atual") or {"x": self.p.x, "y": self.p.y})
+                    o["morto"] = False
         aba = self.__dict__.get("aba_bancada", "melhorar")
         for k, (id_aba, nome_aba) in enumerate((("melhorar", "MELHORAR"), ("fabricar", "FABRICAR"))):
             r = pygame.Rect(caixa.x + 300 + k * 170, caixa.y + 16, 160, 36)
@@ -3444,6 +3553,9 @@ class Jogo:
     def alvo_interacao(self):
         if self.__dict__.get("embarcou"):
             return None
+        o_ = self.amigo_caido_perto()
+        if o_:
+            return ("levantar", o_)
         r = self._alvo_interacao()
         if r is None and self.cao and self.cao["amigo"] and not self.cao.get("morto") and not self.dirigindo and not self.__dict__.get("piloto") and not self.telhado_b and math.hypot(self.cao["x"] - self.p.x, self.cao["y"] - self.p.y) < 60:
             return ("cuidar_cao", self.cao)  # nada mais perto: o botao do Thor
@@ -3567,6 +3679,8 @@ class Jogo:
         return None
 
     def texto_interacao(self, alvo):
+        if alvo and alvo[0] == "levantar":
+            return f"[E] LEVANTAR {alvo[1].get('nick', 'amigo')} (5 segundos)"
         tipo, obj = alvo
         if tipo == "cao":
             return "[E] Fazer carinho no cachorro (ele vira seu amigo)"
@@ -3629,6 +3743,10 @@ class Jogo:
         if not alvo:
             return
         tipo, obj = alvo
+        if tipo == "levantar":
+            self.acao = dict(tipo="levantar", obj=obj.get("nick"), t=0.0, total=TEMPO_LEVANTAR,
+                             txt=f"Levantando {obj.get('nick')}...")
+            return
         if tipo == "cuidar_cao":
             self.estado = "menu_cao"
             self.som("clique", 0.4)
@@ -3711,6 +3829,7 @@ class Jogo:
             self.acao = dict(tipo="desmontar", obj=obj, t=0.0, total=1.2, txt="Desmontando...")
         elif tipo == "bancada":
             self.estado = "bancada"
+            self.bancada_atual = obj
             self.som("clique", 0.4)
         elif tipo == "portao":
             self.abrir_portao(obj)
@@ -3752,6 +3871,13 @@ class Jogo:
         self.acao = None
         p = self.p
         tipo = a["tipo"]
+        if tipo == "levantar":
+            o_ = self.outros.get(a["obj"])
+            if o_ and o_.get("caido") and math.hypot(o_.get("x", 0) - p.x, o_.get("y", 0) - p.y) < 90:
+                self.grupo.enviar("reviver", {"para": a["obj"], "de": self.nick()})
+                o_["caido"] = 0
+                self.msg(f"Você levantou {a['obj']}!", (150, 255, 170))
+            return
         if tipo == "movel":
             mv = a["obj"]
             mv["aberto"] = True
@@ -4084,6 +4210,8 @@ class Jogo:
     def atualizar(self, dt):
         p = self.p
         m = self.mundo
+        if self.cuidar_caido(dt):  # jogando junto: caido no chao ou assistindo os amigos
+            return
         self.atualizar_metro()
         if self.no_elevado is not None:
             self.andar_de_trem(dt)
@@ -5796,6 +5924,22 @@ class Jogo:
             if -60 < ox_ < W + 60 and -60 < oy_ < H + 60:
                 base_ = self.spr_j.get(o.get("arma")) or self.spr_j.get("faca") or next(iter(self.spr_j.values()))
                 so_ = self.rot(("amigo", o.get("arma")), base_, math.degrees(o.get("ang", 0)))
+                if o.get("morto"):  # morto: uma cruz no chao
+                    pygame.draw.line(tela, (200, 200, 200), (ox_, oy_ - 18), (ox_, oy_ + 18), 6)
+                    pygame.draw.line(tela, (200, 200, 200), (ox_ - 11, oy_ - 6), (ox_ + 11, oy_ - 6), 6)
+                    self.texto(f"{o.get('nick', '?')} MORREU", (ox_, oy_ - 46), self.f_peq, (230, 160, 150), centro=True)
+                    self.texto("reviva na BANCADA (1 sucata)", (ox_, oy_ + 24), self.f_peq, (220, 210, 190), centro=True)
+                    continue
+                if o.get("caido"):  # caido: deitado no chao, esperando ajuda
+                    so_ = pygame.transform.rotate(base_, 90).copy()
+                    so_.fill((170, 150, 150, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                    tela.blit(so_, (ox_ - so_.get_width() / 2, oy_ - so_.get_height() / 2))
+                    self.texto(f"{o.get('nick', '?')} CAIU! {int(o['caido'])}s", (ox_, oy_ - 46), self.f_peq,
+                               (255, 120, 110), centro=True)
+                    lev = self.acao and self.acao.get("tipo") == "levantar" and self.acao.get("obj") == o.get("nick")
+                    if not lev:
+                        self.texto("segure E do lado dele", (ox_, oy_ + 24), self.f_peq, (255, 220, 150), centro=True)
+                    continue
                 if o.get("vida", 100) <= 0:
                     so_ = so_.copy()
                     so_.fill((90, 90, 90, 160), special_flags=pygame.BLEND_RGBA_MULT)
