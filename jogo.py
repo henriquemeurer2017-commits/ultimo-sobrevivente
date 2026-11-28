@@ -4063,7 +4063,7 @@ class Jogo:
             if not self.__dict__.get("radio_consertado"):
                 self.inv["peca"] -= PECAS_RADIO
             self.radio_consertado = True  # se voce morrer, da para chamar o helicoptero de novo
-            self.resgate = TEMPO_RESGATE * (1.0 if self.capitulo == 1 else 1.15 + 0.05 * self.capitulo)  # depois demora mais
+            self.resgate = TEMPO_RESGATE * (1.0 if self.capitulo == 1 else 1.0 + 0.04 * self.capitulo)  # depois demora um pouco mais
             self.hora = 9.0  # o resgate acontece de dia: da para ver os zumbis chegando
             self.chuva = False
             self.msg("RÁDIO: \"Recebido! Helicóptero a caminho. Aguente firme!\"", (255, 230, 120))
@@ -4791,7 +4791,7 @@ class Jogo:
         alvo = round(alvo * DIFICULDADES.get(self.dificuldade, {}).get("zumbis", 1.0) *
                      FORCA_CAP.get(self.capitulo, FORCA_CAP[8])[3] * (1 + 0.35 * len(self.outros_aqui())))
         if self.resgate is not None:
-            alvo = round(10 * DIFICULDADES.get(self.dificuldade, {}).get("zumbis", 1.0))  # no resgate: sem multidao
+            alvo = max(3, round(6 * DIFICULDADES.get(self.dificuldade, {}).get("zumbis", 1.0)))  # no resgate: poucos
         seguro = self.em_zona_segura(p.x, p.y)
         calma = dl < 0.05 and self.resgate is None
         if calma != self.na_calma:
@@ -4803,7 +4803,7 @@ class Jogo:
         self.t_spawn -= dt
         if self.t_spawn <= 0 and len(self.zumbis) < alvo:
             if self.resgate is not None:
-                self.t_spawn = 2.0
+                self.t_spawn = 4.0  # esperando o helicoptero: zumbi chega devagar
             elif na_cidade:  # chegando na cidade enche rapido, depois vai devagar
                 self.t_spawn = 0.6 if len(self.zumbis) < alvo // 2 else 2.0
             else:
