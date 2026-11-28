@@ -1205,6 +1205,13 @@ class Jogo:
         self.armas = sorted(d["armas"], key=ordem_arma)
         self.pente = d["pente"]
         self.silen = d["silen"]
+        if self.dono:  # no modo dono toda arma de tiro tem silenciador e mira
+            for ida in self.armas:
+                if not ARMAS[ARMA_IDX[ida]]["melee"]:
+                    if ida not in self.silen:
+                        self.silen.append(ida)
+                    if ida not in self.miras:
+                        self.miras.append(ida)
         self.arma = d["arma"]
         self.hora = d["hora"]
         self.dia = d["dia"]

@@ -185,6 +185,9 @@ for _cap, _base, _cor, _a in (
     ARMAS_LUGAR[_a["id"]] = (_cap, _base, _cor)
     ITENS[_a["id"]] = _a["nome"]
 ARMAS.append(dict(id="maos", nome="Sem arma", melee=True, dano=10, cd=0.4, alcance=42, ruido=0, escondida=True))
+for _a in ARMAS:  # TODAS as armas de tiro aceitam silenciador
+    if not _a["melee"]:
+        _a["silencia"] = True
 ARMA_IDX = {a["id"]: i for i, a in enumerate(ARMAS)}
 ARMAS_IDS = set(ARMA_IDX) - {"maos"}
 # ordem das armas na barra e na rodinha do mouse: primeiro as de mao, depois as de tiro, da mais fraca para a mais forte
