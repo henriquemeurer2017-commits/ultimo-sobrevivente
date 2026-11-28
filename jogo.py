@@ -433,6 +433,9 @@ class Jogo:
         try:
             import platform
             s = str(platform.window.toquesJSON)
+            if not self.toque and str(platform.window.celular) in ("true", "True", "1"):
+                self.toque = True  # celular: ja comeca com os controles de toque e letras grandes
+                self.fontes_celular()
         except Exception:
             return
         ant = self.__dict__.setdefault("toques_js", {})
@@ -459,6 +462,7 @@ class Jogo:
     def toque_evento(self, e):
         """Celular: dedo do lado esquerdo = joystick; do lado direito = mira e atira; botoes redondos = teclas."""
         self.toque = True
+        self.fontes_celular()
         dedos = self.__dict__.setdefault("dedos", {})
         x, y = e.x * W, e.y * H
         fid = (getattr(e, "touch_id", 0), e.finger_id)
@@ -947,16 +951,41 @@ class Jogo:
         pedidos = [d for d in self.amigos.get("pedidos", []) if d not in self.recusados]
         if not pedidos:
             return
-        de = pedidos[0]
-        caixa = pygame.Rect(W // 2 - 330, 10, 660, 64)
-        self.painel(caixa, 240)
+        # pedido de amizade: um avisinho do lado da tela por 10 segundos. Tocou nele: aparece VERDE (aceitar)
+        # e VERMELHO (nao aceitar). Se nao tocar, some (e continua la na tela Amigos).
+        visto = self.__dict__.setdefault("pedido_visto", {})
+        aberto = self.__dict__.get("pedido_aberto")
+        agora = time.time()
+        if aberto not in pedidos:
+            aberto = self.pedido_aberto = None
+        if aberto is None:
+            vivos = [d for d in pedidos if agora - visto.setdefault(d, agora) < 10]
+            if not vivos:
+                return
+            de = vivos[0]
+            resta = 10 - (agora - visto[de])
+            caixa = pygame.Rect(20, 196, 330, 62)
+            self.painel(caixa, 235)
+            pygame.draw.rect(self.tela, (120, 220, 140), caixa, 2, border_radius=10)
+            pygame.draw.rect(self.tela, (120, 220, 140), (caixa.x + 6, caixa.bottom - 7, int((caixa.w - 12) * resta / 10), 3))
+            self.texto(f"{de} quer ser seu amigo!", (caixa.x + 14, caixa.y + 6), self.f_med, (200, 255, 210))
+            self.texto("toque aqui para responder", (caixa.x + 14, caixa.y + 32), self.f_peq, (220, 220, 220))
+            if self.click and caixa.collidepoint(pygame.mouse.get_pos()):
+                self.pedido_aberto = de
+                self.click = False
+            return
+        de = aberto
+        caixa = pygame.Rect(20, 196, 330, 118)
+        self.painel(caixa, 245)
         pygame.draw.rect(self.tela, (120, 220, 140), caixa, 2, border_radius=10)
-        self.texto(f"{de} quer ser seu amigo!", (caixa.x + 20, caixa.y + 18), self.f_med, (200, 255, 210))
-        if self.botao_peq("Aceitar", pygame.Rect(caixa.right - 250, caixa.y + 10, 120, 44), (40, 110, 60)):
+        self.texto(f"{de} quer ser seu amigo!", (caixa.x + 14, caixa.y + 8), self.f_med, (200, 255, 210))
+        if self.botao_peq("Aceitar", pygame.Rect(caixa.x + 14, caixa.y + 52, 145, 54), (40, 160, 60)):
             self.responder_amizade(de, True)
+            self.pedido_aberto = None
             self.click = False
-        if self.botao_peq("Recusar", pygame.Rect(caixa.right - 124, caixa.y + 10, 110, 44), (90, 40, 34)):
+        if self.botao_peq("Não aceitar", pygame.Rect(caixa.right - 159, caixa.y + 52, 145, 54), (180, 40, 34)):
             self.responder_amizade(de, False)
+            self.pedido_aberto = None
             self.click = False
 
     def responder_amizade(self, de, aceitar):
@@ -2196,9 +2225,22 @@ class Jogo:
 
     def zumbi_no_mouse(self, pos):
         """Tem zumbi bem embaixo da setinha? Entao o clique e tiro, mesmo em cima da barra."""
+        if self.toque:
+            pos = self.tela_p_mundo(pos)
         wx = pos[0] + self.cam[0] - W / 2
         wy = pos[1] + self.cam[1] - H / 2
         return any((z.x - wx) ** 2 + (z.y - wy) ** 2 < (z.r + 22) ** 2 for z in self.zumbis)
+
+    def pedir_texto(self, titulo, atual=""):
+        """Celular: abre a caixinha do navegador com o teclado do celular. Devolve o texto (ou None)."""
+        try:
+            import platform
+            r = platform.window.prompt(titulo, atual)
+            if r is None or str(r) in ("null", "undefined"):
+                return None
+            return str(r)
+        except Exception:
+            return None
 
     def mouse_no_hud(self, pos):
         rm = self.__dict__.get("rect_mic")
@@ -2237,11 +2279,24 @@ class Jogo:
             return True
         rc = getattr(self, "rect_console", None)
         if rc and rc.collidepoint(pos):
+            if NAVEGADOR and self.toque:  # celular: abre o teclado do celular
+                t_ = self.pedir_texto("Escreva o comando:")
+                if t_:
+                    self.comando_dono(t_)
+                return True
             self.console_ativo = True
             self.console_modo = "comando"
             return True
         rk = getattr(self, "rect_codigo", None)
         if rk and rk.collidepoint(pos):
+            if NAVEGADOR and self.toque:  # celular: abre o teclado do celular
+                t_ = self.pedir_texto("Escreva o código:")
+                if t_ is not None:
+                    if t_.strip().upper() == CODIGO_DONO:
+                        self.ativar_dono()
+                    elif t_.strip():
+                        self.msg("Código errado.", (255, 150, 130))
+                return True
             self.console_ativo = True
             self.console_modo = "codigo"
             self.console_txt = ""
@@ -3426,6 +3481,24 @@ class Jogo:
         tiro = b[0] and not self.mouse_no_hud(pos)
         return (mx, my), (k[pygame.K_LSHIFT] or k[pygame.K_RSHIFT]), b[2], tiro, pos
 
+    def zoom(self):
+        """No celular a camera fica mais perto: tudo aparece maior."""
+        return 1.45 if self.toque and not self.__dict__.get("luneta") else 1.0
+
+    def tela_p_mundo(self, pos):
+        """Posicao do dedo na tela (com zoom) -> posicao como se nao tivesse zoom."""
+        z = self.zoom()
+        return (W / 2 + (pos[0] - W / 2) / z, H / 2 + (pos[1] - H / 2) / z)
+
+    def fontes_celular(self):
+        """Letras maiores no celular (so uma vez)."""
+        if self.__dict__.get("fontes_grandes"):
+            return
+        self.fontes_grandes = True
+        self.f_peq = pygame.font.SysFont("segoeui", 19)
+        self.f_med = pygame.font.SysFont("segoeui", 23, bold=True)
+        self.f_med2 = pygame.font.SysFont("segoeui", 22)
+
     def entrada_toque(self):
         dedos = self.__dict__.setdefault("dedos", {})
         mv, corre, tiro = (0.0, 0.0), False, False
@@ -3443,7 +3516,7 @@ class Jogo:
                 corre = d >= R * 0.95
         mira = next((d for d in dedos.values() if d["papel"] == "mira"), None)
         if mira:
-            pos = (mira["x"], mira["y"])
+            pos = self.tela_p_mundo((mira["x"], mira["y"]))
             tiro = True
             self.mouse_toque = pos
         elif mv != (0.0, 0.0):  # sem mirar: olha para onde esta andando
@@ -6338,6 +6411,11 @@ class Jogo:
         self.desenhar_luz(camx, camy, psx, psy)
         if self.heli is not None:  # o helicoptero voa acima de tudo, com as luzes acesas
             self.desenhar_heli(camx, camy)
+        z_ = self.zoom()
+        if z_ > 1.01:  # celular: chega a camera mais perto (o meio da tela fica maior)
+            w_, h_ = int(W / z_), int(H / z_)
+            perto = pygame.transform.scale(tela.subsurface(pygame.Rect((W - w_) // 2, (H - h_) // 2, w_, h_)), (W, H))
+            tela.blit(perto, (0, 0))
         if not NAVEGADOR:  # a sombra das bordas pesa no navegador
             tela.blit(self.vinheta, (0, 0))
         if self.dano_t > 0:
@@ -6555,6 +6633,8 @@ class Jogo:
     def desenhar_fantasma(self, camx, camy):
         rec = RECEITAS[self.modo_construir]
         mx, my = pygame.mouse.get_pos() if self.fake is None else self.fake["mouse"]
+        if self.toque:
+            mx, my = self.tela_p_mundo((mx, my))
         wx = mx + camx
         wy = my + camy
         p = self.p

@@ -226,19 +226,37 @@ document.getElementById("ts-voltar").onclick = function () { location.reload(); 
 </body>"""
     # toques na tela (celular): a pagina guarda onde cada dedo esta, e o jogo le isso a cada quadro
     toques = """
+<style>canvas, body { touch-action: none; }</style>
 <script>
 (function () {
   window.toquesJSON = "[]";
-  function atualiza(ev) {
-    const c = document.querySelector("canvas");
-    if (!c) return;
-    const r = c.getBoundingClientRect();
+  window.celular = matchMedia("(pointer: coarse)").matches || ("ontouchstart" in window && navigator.maxTouchPoints > 0);
+  let viuTouch = false;
+  const ponteiros = new Map();
+  function tela() {
+    const c = document.getElementById("canvas") || document.querySelector("canvas");
+    return c ? c.getBoundingClientRect() : null;
+  }
+  function atualiza(ev) {   // dedos pelo "touch" (a maioria dos celulares)
+    viuTouch = true;
+    const r = tela();
+    if (!r || !r.width) return;
     const l = [];
     for (const t of ev.touches) l.push([t.identifier, (t.clientX - r.left) / r.width, (t.clientY - r.top) / r.height]);
     window.toquesJSON = JSON.stringify(l);
   }
+  function ponteiro(ev) {  // reserva: celulares que so mandam "pointer"
+    if (ev.pointerType !== "touch" || viuTouch) return;
+    const r = tela();
+    if (!r || !r.width) return;
+    if (ev.type === "pointerup" || ev.type === "pointercancel") ponteiros.delete(ev.pointerId);
+    else ponteiros.set(ev.pointerId, [ev.pointerId, (ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height]);
+    window.toquesJSON = JSON.stringify([...ponteiros.values()]);
+  }
   ["touchstart", "touchmove", "touchend", "touchcancel"].forEach(n =>
-    document.addEventListener(n, atualiza, { capture: true, passive: true }));
+    window.addEventListener(n, atualiza, { capture: true, passive: true }));
+  ["pointerdown", "pointermove", "pointerup", "pointercancel"].forEach(n =>
+    window.addEventListener(n, ponteiro, { capture: true, passive: true }));
 })();
 </script>
 </body>"""
