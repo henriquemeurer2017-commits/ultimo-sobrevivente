@@ -59,22 +59,33 @@ const __timerAjuste = setInterval(() => { ajustarTela(); if (++__ajustes > 30) c
 window.jogadoresTotal = 0;
 (function () {
     const base = "https://abacus.jasoncameron.dev/";
-    const ja = localStorage.getItem("ultimo_contado");
+    // o Leandro (dono do jogo), o Claude e o piloto NAO contam: so pessoas de fora.
+    // Abrir o site com ?eu=1 marca este aparelho como "da casa" para sempre.
+    if (new URLSearchParams(location.search).has("eu")) localStorage.setItem("ultimo_nao_contar", "1");
+    let nick = "";
+    try { nick = String(JSON.parse(localStorage.getItem("ultimo_recorde") || "{}").nick || "").toLowerCase(); } catch (e) {}
+    const daCasa = !!localStorage.getItem("ultimo_nao_contar") || nick.startsWith("henrique1234") ||
+                   nick.startsWith("piloto") || navigator.webdriver;
+    const JA_ERAM_NOSSOS = 4;   // aparelhos nossos que ja tinham sido contados antes desta regra
+    const ja = localStorage.getItem("ultimo_contado") || daCasa;
     const url = base + (ja ? "get" : "hit") + "/ultimo-sobrevivente-jogo/jogadores";
     fetch(url).then(r => r.json()).then(d => {
-        if (d && d.value) { window.jogadoresTotal = d.value; if (!ja) localStorage.setItem("ultimo_contado", "1"); }
+        if (d && d.value) {
+            window.jogadoresTotal = Math.max(1, d.value - JA_ERAM_NOSSOS);
+            if (!ja) localStorage.setItem("ultimo_contado", "1");
+        }
     }).catch(() => {});
     // quem esta jogando AGORA: cada jogo aberto avisa "estou aqui" uma vez por minuto (so soma um numero)
-    window.jogandoAgora = 1;
+    window.jogandoAgora = 0;
     function online() {
         const m = Math.floor(Date.now() / 60000);
         const k = base + "%s/ultimo-sobrevivente-jogo/on";
-        if (localStorage.getItem("ultimo_on_minuto") !== String(m)) {  // cada aparelho conta 1 vez por minuto
+        if (!daCasa && localStorage.getItem("ultimo_on_minuto") !== String(m)) {  // cada aparelho conta 1 vez por minuto
             localStorage.setItem("ultimo_on_minuto", String(m));
             fetch(k.replace("%s", "hit") + m).catch(() => {});
         }
         Promise.all([m - 1, m].map(x => fetch(k.replace("%s", "get") + x).then(r => r.json()).catch(() => ({}))))
-            .then(l => { window.jogandoAgora = Math.max(1, (l[0] && l[0].value) || 0); });  // o minuto que ja terminou
+            .then(l => { window.jogandoAgora = (l[0] && l[0].value) || 0; });  // o minuto que ja terminou
     }
     online();
     setInterval(online, 60000);

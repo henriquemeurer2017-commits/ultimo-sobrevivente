@@ -721,7 +721,7 @@ class Jogo:
             try:
                 import platform
                 qtd = platform.window.jogadoresTotal
-                agora = int(platform.window.jogandoAgora or 1)
+                agora = int(platform.window.jogandoAgora or 0)  # sem contar o Leandro, o Claude e o piloto
                 if qtd:
                     self.texto(f"{int(qtd)} pessoas já jogaram   ·   {agora} jogando agora", (W // 2, H - 72),
                                self.f_med2, (255, 210, 120), centro=True)
