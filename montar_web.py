@@ -64,7 +64,7 @@ window.jogadoresTotal = 0;
     if (new URLSearchParams(location.search).has("eu")) localStorage.setItem("ultimo_nao_contar", "1");
     let nick = "";
     try { nick = String(JSON.parse(localStorage.getItem("ultimo_recorde") || "{}").nick || "").toLowerCase(); } catch (e) {}
-    const daCasa = !!localStorage.getItem("ultimo_nao_contar") || nick.startsWith("henrique1234") ||
+    const daCasa = !!localStorage.getItem("ultimo_nao_contar") || nick.startsWith("henrique1234") || nick === "tanque de guerra" ||
                    nick.startsWith("piloto") || navigator.webdriver;
     const JA_ERAM_NOSSOS = 4;   // aparelhos nossos que ja tinham sido contados antes desta regra
     const ja = localStorage.getItem("ultimo_contado") || daCasa;
