@@ -812,6 +812,14 @@ class Jogo:
             if ok and isinstance(r, dict) and "amigos" in r:
                 self.amigos = r
         self.online.chamar("meus_amigos", {"p_chave": self.recorde["chave"]}, lista)
+        rec = self.recorde
+        meu = (rec.get("dias", 0), rec.get("zumbis", 0), rec.get("resgates", 0))
+        if meu != self.__dict__.get("rec_enviado"):
+            def foi(ok, r):
+                if ok and r == "ok":
+                    self.rec_enviado = meu
+            self.online.chamar("salvar_recorde", {"p_chave": rec["chave"], "p_dias": int(meu[0]),
+                                                  "p_zumbis": int(meu[1]), "p_resgates": int(meu[2])}, foi)
 
     def desenhar_convite(self):
         """Pedido de amizade: aparece em cima da tela. E so clicar (ou tocar) em Aceitar."""
@@ -847,7 +855,10 @@ class Jogo:
 
     def tela_amigos(self, dt):
         self.desenhar_fundo_menu(dt)
-        if pygame.K_ESCAPE in self.teclas:
+        clique_ficha = None
+        if self.__dict__.get("perfil") and not self.perfil.get("pedir"):  # ficha aberta: o clique e so dela
+            clique_ficha, self.click = self.click, False
+        elif pygame.K_ESCAPE in self.teclas:
             self.estado = "menu"
             return
         self.texto("AMIGOS", (W // 2, 96), self.f_titulo, (120, 220, 140), centro=True)
@@ -879,10 +890,15 @@ class Jogo:
             except Exception:
                 pass
         self.amigo_txt = txt
-        pedir = self.botao_peq("Pedir amizade", pygame.Rect(campo.right + 12, campo.y + 2, 228, 50), (40, 110, 60),
-                               ativo=bool(txt.strip()))
-        if (pedir or pygame.K_RETURN in self.teclas) and txt.strip():
-            nome_ = txt.strip()
+        procurar = self.botao_peq("Procurar", pygame.Rect(campo.right + 12, campo.y + 2, 228, 50), (40, 80, 120),
+                                  ativo=bool(txt.strip()))
+        if (procurar or pygame.K_RETURN in self.teclas) and txt.strip():
+            self.ver_perfil(txt.strip())
+            self.amigo_txt = ""
+        pf = self.__dict__.get("perfil")
+        if pf and pf.get("pedir"):  # clicou em "Pedir amizade" na ficha da pessoa
+            pf["pedir"] = False
+            nome_ = pf["nick"]
             textos = {"ok": f"Pedido enviado para {nome_}! Quando aceitar, vocês viram amigos.",
                       "aceita": f"{nome_} já tinha te pedido: agora vocês são amigos!",
                       "nao_existe": f"Não existe ninguém com o nome \"{nome_}\".",
@@ -896,7 +912,6 @@ class Jogo:
                                    "Sem internet: não deu para mandar o pedido.", time.time())
                 self.t_amigos = 0
             self.online.chamar("pedir_amizade", {"p_chave": self.recorde["chave"], "p_amigo": nome_}, chegou)
-            self.amigo_txt = ""
         ma = self.__dict__.get("msg_amigos")
         if ma and time.time() - ma[1] < 8:
             self.texto(ma[0], (W // 2, 290), self.f_med2, (255, 230, 150), centro=True)
@@ -915,6 +930,12 @@ class Jogo:
                 self.responder_amizade(de, False)
         for i, am in enumerate(a.get("amigos", [])[:6]):
             y = 360 + i * 42
+            r_am = pygame.Rect(W // 2 - 124, y, 248, 36)
+            if r_am.collidepoint(pygame.mouse.get_pos()):
+                pygame.draw.rect(self.tela, (50, 60, 50), r_am, border_radius=6)
+                if self.click:  # clicar no amigo mostra o recorde dele
+                    self.ver_perfil(am.get("nick", ""))
+                    self.click = False
             pygame.draw.circle(self.tela, (60, 230, 90) if am.get("online") else (90, 90, 90), (W // 2 - 112, y + 17), 6)
             self.texto(am.get("nick", ""), (W // 2 - 98, y + 8), self.f_peq,
                        (235, 235, 235) if am.get("online") else (170, 170, 170))
@@ -924,8 +945,97 @@ class Jogo:
             self.texto(para, (W // 2 + 152, 368 + i * 42), self.f_peq, (180, 180, 180))
         self.texto("Logo vai dar para JOGAR JUNTO com os amigos no mesmo mundo!", (W // 2, 640), self.f_peq,
                    (200, 200, 200), centro=True)
+        self.desenhar_grupo()
+        if self.__dict__.get("perfil"):
+            if clique_ficha is not None:
+                self.click = clique_ficha
+            self.desenhar_perfil()
+            return
         if self.botao("Voltar", W // 2, 662, w=260):
             self.estado = "menu"
+
+    def ver_perfil(self, nome):
+        """Procura a pessoa no servidor e mostra a ficha dela (recorde) com o botao de pedir amizade."""
+        self.perfil = {"nick": nome, "carregando": True}
+
+        def chegou(ok, r):
+            if not self.__dict__.get("perfil") or self.perfil.get("nick") != nome:
+                return
+            if ok and isinstance(r, dict):
+                self.perfil = dict(r)
+            elif ok and r is None:
+                self.perfil = {"nick": nome, "nao_existe": True}
+            else:
+                self.perfil = {"nick": nome, "sem_internet": True}
+        self.online.chamar("ver_jogador", {"p_nick": nome}, chegou)
+
+    def desenhar_perfil(self):
+        pf = self.perfil
+        sombra = pygame.Surface((W, H), pygame.SRCALPHA)
+        sombra.fill((0, 0, 0, 150))
+        self.tela.blit(sombra, (0, 0))
+        caixa = pygame.Rect(W // 2 - 280, 210, 560, 300)
+        self.painel(caixa, 245)
+        pygame.draw.rect(self.tela, (120, 220, 140), caixa, 2, border_radius=10)
+        if pf.get("carregando"):
+            self.texto(f"Procurando {pf['nick']}...", (W // 2, caixa.y + 120), self.f_med, (220, 220, 230), centro=True)
+        elif pf.get("nao_existe"):
+            self.texto(f"Não existe ninguém com o nome \"{pf['nick']}\".", (W // 2, caixa.y + 110), self.f_med,
+                       (255, 170, 140), centro=True)
+        elif pf.get("sem_internet"):
+            self.texto("Sem internet: não deu para procurar.", (W // 2, caixa.y + 110), self.f_med, (255, 170, 140),
+                       centro=True)
+        else:
+            spr = pygame.transform.rotate(self.spr_j.get("faca") or next(iter(self.spr_j.values())), 90)
+            spr = pygame.transform.smoothscale(spr, (90, 90))
+            self.tela.blit(spr, (caixa.x + 30, caixa.y + 30))
+            self.texto(pf["nick"], (caixa.x + 140, caixa.y + 34), self.f_grande, (240, 235, 220))
+            on = pf.get("online")
+            pygame.draw.circle(self.tela, (60, 230, 90) if on else (90, 90, 90), (caixa.x + 150, caixa.y + 96), 7)
+            self.texto("jogando agora" if on else "fora do jogo", (caixa.x + 164, caixa.y + 86), self.f_peq,
+                       (150, 230, 160) if on else (170, 170, 170))
+            for k, (rot, v) in enumerate((("Dias e noites", pf.get("dias", 0)), ("Zumbis derrubados", pf.get("zumbis", 0)),
+                                          ("Resgates", pf.get("resgates", 0)))):
+                x = caixa.x + 40 + k * 170
+                self.texto(str(v), (x + 70, caixa.y + 140), self.f_grande, (255, 220, 120), centro=True)
+                self.texto(rot, (x + 70, caixa.y + 188), self.f_peq, (210, 200, 190), centro=True)
+            amigos_ = {am.get("nick") for am in (self.amigos or {}).get("amigos", [])}
+            enviados_ = set((self.amigos or {}).get("enviados", []))
+            if pf["nick"] == self.nick():
+                self.texto("Esse é você!", (W // 2, caixa.y + 234), self.f_med, (200, 220, 255), centro=True)
+            elif pf["nick"] in amigos_:
+                self.texto("Vocês já são amigos!", (W // 2, caixa.y + 234), self.f_med, (150, 240, 160), centro=True)
+            elif pf["nick"] in enviados_:
+                self.texto("Pedido enviado. Esperando aceitar...", (W // 2, caixa.y + 234), self.f_med,
+                           (255, 220, 150), centro=True)
+            elif self.botao_peq("Pedir amizade", pygame.Rect(W // 2 - 120, caixa.y + 222, 240, 50), (40, 110, 60)):
+                pf["pedir"] = True
+                self.click = False
+        if self.botao_peq("Fechar", pygame.Rect(caixa.right - 110, caixa.y + 10, 96, 36), (90, 40, 34)) or \
+                pygame.K_ESCAPE in self.teclas:
+            if not pf.get("pedir"):
+                self.perfil = None
+            self.click = False
+
+    def desenhar_grupo(self):
+        """No canto: o seu grupo, com 4 lugares (voce e ate 3 amigos para jogar junto)."""
+        x0, y0 = 16, 14
+        self.painel(pygame.Rect(x0, y0, 4 * 62 + 12, 96), 190)
+        self.texto("SEU GRUPO", (x0 + 10, y0 + 4), self.f_peq, (255, 220, 140))
+        for k in range(4):
+            r = pygame.Rect(x0 + 8 + k * 62, y0 + 28, 56, 56)
+            pygame.draw.rect(self.tela, (30, 32, 36), r, border_radius=8)
+            pygame.draw.rect(self.tela, (120, 220, 140) if k == 0 else (70, 70, 76), r, 2, border_radius=8)
+            if k == 0:
+                spr = self.__dict__.get("spr_grupo")
+                if spr is None:
+                    base = self.spr_j.get("faca") or next(iter(self.spr_j.values()))
+                    spr = self.spr_grupo = pygame.transform.smoothscale(pygame.transform.rotate(base, 90), (50, 50))
+                self.tela.blit(spr, (r.x + 3, r.y + 1))
+            else:
+                self.texto("+", (r.centerx, r.y + 12), self.f_med, (90, 90, 96), centro=True)
+        if pygame.Rect(x0, y0, 4 * 62 + 12, 96).collidepoint(pygame.mouse.get_pos()):
+            self.texto("Você e até 3 amigos (jogar junto: em breve!)", (x0 + 8, y0 + 100), self.f_peq, (200, 200, 200))
 
     def tela_menu(self, dt):
         self.som_heli()  # fora do jogo: para o barulho da helice
@@ -936,6 +1046,7 @@ class Jogo:
         self.desenhar_fundo_menu(dt)
         self.titulo_menu(140)
         self.texto(f"Olá, {self.nick()}!", (W // 2, 248), self.f_med, (140, 230, 150), centro=True)
+        self.desenhar_grupo()
         erro = self.__dict__.get("erro_carga")
         if erro and time.time() - erro[2] < 60:  # nao conseguiu abrir o mundo: mostra o porque (para consertar)
             caixa = pygame.Rect(W // 2 - 560, 556, 1120, 64)
