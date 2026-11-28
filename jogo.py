@@ -992,7 +992,7 @@ class Jogo:
         self.rect_mic = None
         if self.estado != "jogo" or not self.grupo.ligado or not self.outros_aqui():
             return
-        r = pygame.Rect(22, 500, 64, 64)
+        r = pygame.Rect(W - 92, 500, 64, 64)  # do lado direito, em cima da arma
         self.rect_mic = r
         est = self.grupo.estado_mic()
         ligado = est == "ligado"
@@ -1013,12 +1013,13 @@ class Jogo:
             pygame.draw.line(self.tela, (255, 80, 70), (cx - 20, cy - 20), (cx + 20, cy + 20), 5)
         txt = {"ligado": "MICROFONE LIGADO", "pedindo": "Permita o microfone...",
                "negado": "Microfone bloqueado"}.get(est, "Clique para falar")
-        self.texto(txt, (r.right + 10, r.y + 10), self.f_peq, (150, 240, 160) if ligado else (230, 220, 210))
+        def esq(t, y, cor):  # texto encostado do lado esquerdo do botao
+            self.texto(t, (r.x - 10 - self.f_peq.size(t)[0], y), self.f_peq, cor)
+        esq(txt, r.y + 10, (150, 240, 160) if ligado else (230, 220, 210))
         if est == "negado":
-            self.texto("Clique no cadeado ao lado do endereço do site e permita o microfone.", (r.right + 10, r.y + 32),
-                       self.f_peq, (255, 170, 140))
+            esq("Clique no cadeado ao lado do endereço do site e permita o microfone.", r.y + 32, (255, 170, 140))
         elif self.falando:
-            self.texto("Falando: " + ", ".join(sorted(self.falando)), (r.right + 10, r.y + 32), self.f_peq, (120, 230, 255))
+            esq("Falando: " + ", ".join(sorted(self.falando)), r.y + 32, (120, 230, 255))
         if self.click and hover:
             self.grupo.mic(not ligado)
             self.click = False
