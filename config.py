@@ -145,7 +145,7 @@ ARMAS = [
 # base = arma que ela parece (desenho e som), cor = cor dela. congela = zumbi fica lento; queima = fogo/veneno
 ARMAS_LUGAR = {}
 for _cap, _base, _cor, _a in (
-    (2, "katana", (160, 90, 230), dict(id="foice", nome="Foice Sombria", melee=True, dano=95, cd=0.5, alcance=84, ruido=0)),
+    (2, "machado", (160, 90, 230), dict(id="foice", nome="Foice Sombria", melee=True, dano=95, cd=0.5, alcance=84, ruido=0)),
     (2, "besta", (160, 90, 230), dict(id="arco_sombrio", nome="Arco Sombrio", melee=False, mun="flecha", pente=3, dano=120,
                                       cd=0.3, disp=0.01, balas=1, alcance=1000, recarga=1.2, ruido=20, auto=False,
                                       silencia=False, fura=2)),
@@ -156,7 +156,7 @@ for _cap, _base, _cor, _a in (
                                        silencia=False, fura=1, congela=True)),
     (4, "facao", (255, 160, 60), dict(id="cimitarra", nome="Cimitarra do Deserto", melee=True, dano=85, cd=0.34, alcance=66,
                                       ruido=0)),
-    (4, "minigun", (255, 140, 40), dict(id="lanca_chamas", nome="Lança-Chamas", melee=False, mun="12", pente=40, dano=10,
+    (4, "fuzil", (255, 140, 40), dict(id="lanca_chamas", nome="Lança-Chamas", melee=False, mun="12", pente=40, dano=10,
                                         cd=0.07, disp=0.22, balas=3, alcance=300, recarga=2.4, ruido=700, auto=True,
                                         silencia=False, fura=2, queima=True)),
     (5, "machado", (130, 255, 70), dict(id="machado_toxico", nome="Machado Tóxico", melee=True, dano=110, cd=0.65, alcance=62,
@@ -169,14 +169,14 @@ for _cap, _base, _cor, _a in (
                                       silencia=False, fura=4)),
     (6, "taco", (120, 160, 80), dict(id="clava", nome="Clava de Raiz", melee=True, dano=120, cd=0.55, alcance=66, ruido=40,
                                      empurra=True)),
-    (7, "katana", (225, 235, 255), dict(id="espada_fantasma", nome="Espada Fantasma", melee=True, dano=170, cd=0.3,
+    (7, "facao", (225, 235, 255), dict(id="espada_fantasma", nome="Espada Fantasma", melee=True, dano=170, cd=0.3,
                                         alcance=80, ruido=0)),
     (7, "pistola", (225, 235, 255), dict(id="pistola_espectral", nome="Pistola Espectral", melee=False, mun="9mm", pente=18,
                                          dano=65, cd=0.16, disp=0.02, balas=1, alcance=900, recarga=1.2, ruido=150,
                                          auto=False, silencia=False, fura=4)),
-    (8, "katana", (255, 70, 40), dict(id="tridente", nome="Tridente Infernal", melee=True, dano=230, cd=0.42, alcance=92,
+    (8, "facao", (255, 70, 40), dict(id="tridente", nome="Tridente Infernal", melee=True, dano=230, cd=0.42, alcance=92,
                                       ruido=0, queima=True)),
-    (8, "rpg", (255, 70, 40), dict(id="canhao_infernal", nome="Canhão Infernal", melee=False, mun="foguete", pente=3,
+    (8, "espingarda", (255, 70, 40), dict(id="canhao_infernal", nome="Canhão Infernal", melee=False, mun="foguete", pente=3,
                                    dano=360, cd=0.6, disp=0.01, balas=1, alcance=950, recarga=2.6, ruido=1800, auto=False,
                                    silencia=False, fura=0, explode=True)),
 ):
@@ -304,6 +304,10 @@ LOOT["mercado"] = [x for x in LOOT["mercado"] if x[1] > 0]
 LOOT["loja_armas"] = [("pistola", 6, 1, 1), ("revolver", 4, 1, 1), ("espingarda", 4, 1, 1), ("smg", 3, 1, 1),
                       ("fuzil", 2, 1, 1), ("rifle", 1.5, 1, 1), ("9mm", 10, 10, 25), ("12", 8, 4, 12),
                       ("38", 8, 6, 14), ("556", 5, 10, 30), ("silenciador", 3, 1, 1), ("mira", 2, 1, 1)]
+# silenciador e mira ja vem em toda arma: nao aparecem mais nas caixas
+for _k in list(LOOT):
+    LOOT[_k] = [x for x in LOOT[_k] if x[0] not in ("silenciador", "mira")]
+LOOT_ZUMBI = [x for x in LOOT_ZUMBI if x[0] not in ("silenciador", "mira")]
 LOOT["conveniencia"] = [("comida", 20, 1, 2), ("agua", 25, 1, 3), ("sucata", 14, 2, 5), ("ferramentas", 6, 1, 1),
                         ("tabua", 6, 2, 4), ("bandagem", 6, 1, 1)]
 

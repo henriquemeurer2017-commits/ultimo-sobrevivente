@@ -720,6 +720,7 @@ class Jogo:
             self.estado = "menu"
 
     def tela_menu(self, dt):
+        self.som_heli()  # fora do jogo: para o barulho da helice
         if not self.nick() and "--teste" not in sys.argv:  # primeira vez: coloca o nome
             self.estado = "nome"
             return
@@ -1058,6 +1059,7 @@ class Jogo:
             pass
 
     def novo_jogo_passos(self, seed=None, tamanho=None):
+        self.mundo_apagado = False
         definir_tamanho(tamanho or N_CAP1)
         seed = seed if seed is not None else random.randrange(1, 10 ** 9)
         yield from self.preparar_passos(seed)
@@ -1092,7 +1094,7 @@ class Jogo:
         self.salvar()
 
     def salvar(self):
-        if self.mundo is None or getattr(self, "p", None) is None:
+        if self.mundo is None or getattr(self, "p", None) is None or self.__dict__.get("mundo_apagado"):
             return
         if not self.dono and self.recorde.get("moedas") != self.moedas:  # moedas valem para todos os mundos
             self.recorde["moedas"] = self.moedas
@@ -1139,6 +1141,7 @@ class Jogo:
             pass
 
     def carregar_passos(self, arq=None):
+        self.mundo_apagado = False
         if arq:
             self.arq = arq
         try:
@@ -1205,13 +1208,9 @@ class Jogo:
         self.armas = sorted(d["armas"], key=ordem_arma)
         self.pente = d["pente"]
         self.silen = d["silen"]
-        if self.dono:  # no modo dono toda arma de tiro tem silenciador e mira
-            for ida in self.armas:
-                if not ARMAS[ARMA_IDX[ida]]["melee"]:
-                    if ida not in self.silen:
-                        self.silen.append(ida)
-                    if ida not in self.miras:
-                        self.miras.append(ida)
+        self.equipar_armas()
+        self.inv.pop("silenciador_guardado", None)
+        self.inv.pop("mira_guardada", None)
         self.arma = d["arma"]
         self.hora = d["hora"]
         self.dia = d["dia"]
@@ -1224,6 +1223,7 @@ class Jogo:
             if i < len(m.moveis):
                 m.moveis[i]["aberto"] = True
         self.armas_do_lugar()  # as armas deste capitulo nas caixas que ainda estao fechadas
+        self.pintar_mapa()
         for i in d["pegos"]:
             if i < len(m.itens_chao):
                 m.itens_chao[i]["pego"] = True
@@ -1253,6 +1253,19 @@ class Jogo:
         if len(self.msgs) > 7:
             self.msgs.pop(0)
 
+    def som_heli(self):
+        """Barulho da helice: UM som so, repetindo, mais alto quanto mais perto o helicoptero esta."""
+        canal = self.__dict__.get("canal_heli")
+        if self.estado == "jogo" and self.__dict__.get("heli") is not None and "helicoptero" in self.sons:
+            if canal is None:
+                canal = self.canal_heli = self.sons["helicoptero"].play(loops=-1)
+            if canal:
+                d = math.hypot(self.heli[0] - self.p.x, self.heli[1] - self.p.y)
+                canal.set_volume(clamp(1.0 - d / 1700, 0.06, 0.9))
+        elif canal is not None:
+            canal.stop()
+            self.canal_heli = None
+
     def som(self, nome, vol=1.0):
         s = self.sons.get(nome)
         if s:
@@ -1281,6 +1294,15 @@ class Jogo:
             self.rot_cache[k] = s
         return s
 
+    def equipar_armas(self):
+        """Toda arma de tiro ja vem com silenciador e mira."""
+        for ida in self.armas:
+            if ida in ARMA_IDX and not ARMAS[ARMA_IDX[ida]]["melee"]:
+                if ida not in self.silen:
+                    self.silen.append(ida)
+                if ida not in self.miras:
+                    self.miras.append(ida)
+
     def arma_atual(self):
         return self.arma_melhorada(self.arma)
 
@@ -1296,8 +1318,9 @@ class Jogo:
             a["cd"] = a["cd"] * (1 - 0.08 * n)
             if not a["melee"]:
                 a["pente"] = a["pente"] + n if ida == "besta" else int(round(a["pente"] * (1 + 0.3 * n)))
-                a["disp"] = a["disp"] * (1 - 0.15 * n) * (0.45 if mira else 1.0)
-                a["alcance"] = a["alcance"] * (1 + 0.1 * n) * (1.25 if mira else 1.0)
+                chumbo = a.get("balas", 1) > 1  # espingarda e parecidas: com mira continuam acertando so de perto
+                a["disp"] = a["disp"] * (1 - 0.15 * n) * (0.45 if mira and not chumbo else 1.0)
+                a["alcance"] = a["alcance"] * (1 + 0.1 * n) * (1.25 if mira and not chumbo else 1.0)
             else:
                 a["alcance"] = a["alcance"] + 4 * n
             cache[k] = a
@@ -1325,6 +1348,8 @@ class Jogo:
         return True
 
     def dar(self, item, q, avisar=True):
+        if item in ("silenciador", "mira"):  # toda arma ja vem com silenciador e mira
+            return 0
         if item in ARMAS_IDS:
             a = ARMAS[ARMA_IDX[item]]
             if item in self.armas:
@@ -1339,6 +1364,7 @@ class Jogo:
                 return -1  # -1 = arma vazia que ficou no lugar
             self.armas.append(item)
             self.armas.sort(key=ordem_arma)
+            self.equipar_armas()
             if not a["melee"]:
                 self.pente[item] = self.rnd.randint(1, a["pente"])
             if avisar:
@@ -1763,6 +1789,23 @@ class Jogo:
                         mv["itens"].append([k, 1])
             elif not any(it[0] == escolha for it in mv["itens"]):
                 mv["itens"].append([escolha, 1])
+
+    def pintar_mapa(self):
+        """O mapa (o pequeno e o grande) fica da cor do lugar: roxo no capitulo 2, gelo no 3..."""
+        m = self.mundo
+        c_ = self.cap()
+        if not m or not c_["mult"] or getattr(m, "pintado", None) == self.capitulo:
+            return
+        m.pintado = self.capitulo
+        mult, soma = np.array(c_["mult"], np.float32), np.array(c_["soma"], np.float32)
+        if c_.get("estacao") is not None:  # gelo (inverno), deserto e inferno (verao): o mapa tambem
+            _, em, es, _, _ = ESTACOES[c_["estacao"]]
+            mult = mult * np.array(em, np.float32)
+            soma = soma + np.array(es, np.float32)
+        arr = pygame.surfarray.pixels3d(m.mapa)
+        arr[:] = np.clip(arr * mult + soma, 0, 255).astype(np.uint8)
+        del arr
+        self.mapa_grande = None
 
     def cap(self):
         return CAPITULOS.get(self.capitulo, CAPITULOS[1])
@@ -3219,7 +3262,7 @@ class Jogo:
             if mv["itens"]:
                 self.som("pegar", 0.6)
             mv["itens"] = ficou
-            if ficou:
+            if any(q_ > 0 for _, q_ in ficou):  # so fica "fechada" se sobrou coisa que nao coube na mochila
                 mv["aberto"] = False
             if "revela" in mv:
                 i = mv["revela"]
@@ -3536,6 +3579,7 @@ class Jogo:
         if self.no_elevado is not None:
             self.andar_de_trem(dt)
         self.atualizar_trens(dt)
+        self.som_heli()
         if self.intro_cap2 is not None and self.atualizar_queda(dt):
             for q in self.particulas:  # fumaca e fogo continuam andando
                 q[0] += q[2] * dt
@@ -3792,7 +3836,6 @@ class Jogo:
                 self.thor_junto = False
                 self.msg("O HELICÓPTERO CHEGOU! O soldado vai te dar cobertura. Fique embaixo da corda!",
                          (255, 240, 150))
-                self.som("helicoptero", 1.0)
         if self.heli is not None and self.intro_cap2 is None:
             if self.atualizar_heli(dt):
                 return
@@ -3807,6 +3850,17 @@ class Jogo:
             self.estado = "morto"
             self.vezes_morto += 1
             self.morte_info = (self.dia, self.mortes)
+            if not self.__dict__.get("piloto"):  # apocalipse zumbi: morreu, ja era. O mundo e apagado na hora.
+                self.recorde["dias"] = max(self.recorde.get("dias", 0), self.dia)
+                self.recorde["zumbis"] = max(self.recorde.get("zumbis", 0), self.mortes)
+                if not self.dono and self.recorde.get("moedas") != self.moedas:
+                    self.recorde["moedas"] = self.moedas
+                self.gravar_recorde()
+                try:
+                    os.remove(self.caminho_save())
+                except Exception:
+                    pass
+                self.mundo_apagado = True
         # camera
         alvo_x = p.x
         alvo_y = p.y
@@ -4376,6 +4430,7 @@ class Jogo:
 
     # ================================================================ morte / vitoria
     def tela_morto(self, dt):
+        self.som_heli()  # fora do jogo: para o barulho da helice
         self.desenhar()
         sh = pygame.Surface((W, H), pygame.SRCALPHA)
         sh.fill((60, 0, 0, 170))
@@ -4395,14 +4450,12 @@ class Jogo:
         self.tela.blit(sbig, r.move(6, 7))
         self.tela.blit(big, r)
         self.texto(f"Dia {self.dia}  ·  {self.mortes} zumbis derrubados", (W // 2, 280), self.f_med2, centro=True)
-        self.texto("Sua mochila ficou caída onde você morreu (marcada no mapa).", (W // 2, 330), self.f_med2,
-                   (230, 210, 200), centro=True)
-        self.texto("Você vai acordar no último lugar onde dormiu.", (W // 2, 362), self.f_med2, (230, 210, 200), centro=True)
-        if self.botao("Acordar", W // 2, 430):
-            self.renascer()
-        if self.botao("Salvar e ir para o menu", W // 2, 494):
-            self.renascer()
-            self.salvar()
+        self.texto("Num apocalipse zumbi, se você morre... JÁ ERA.", (W // 2, 330), self.f_med2,
+                   (255, 190, 180), centro=True)
+        self.texto(f"O mundo \"{self.__dict__.get('nome_mundo', 'Meu mundo')}\" acabou e foi apagado.", (W // 2, 362),
+                   self.f_med2, (230, 210, 200), centro=True)
+        if self.botao("Voltar ao menu", W // 2, 440):
+            self.mundo = None
             self.estado = "menu"
 
     def renascer(self):
@@ -4546,7 +4599,10 @@ class Jogo:
             self.inv["9mm"] = 15
             self.inv["556"] = 30
             self.arma = "fuzil"
+            self.silen, self.miras = [], []
+            self.equipar_armas()
             self.armas_do_lugar()
+            self.pintar_mapa()
             self.cair_na_cidade()
             self.fechar_portas_metro()
             self.cache_chao.clear()
@@ -4594,7 +4650,6 @@ class Jogo:
         self.zumbis = []
         self.hora = 17.5
         self.cam = [p.x, p.y]
-        self.som("helicoptero", 1.0)
 
     def atualizar_queda(self, dt):
         """Roda a cena da queda. Devolve True enquanto o helicoptero ainda nao caiu."""
@@ -4618,8 +4673,6 @@ class Jogo:
                 self.particula(self.heli[0] + random.uniform(-10, 10), self.heli[1] + random.uniform(-10, 10),
                                random.uniform(-40, 40), random.uniform(-60, 10), random.uniform(0.6, 1.2),
                                random.choice([(40, 40, 40), (60, 56, 52), (255, 140, 40)]), random.randint(4, 8))
-            if random.random() < dt * 2:
-                self.som("helicoptero", 0.9)
             if d <= 10 or t > 4.5:
                 self.bater_helicoptero()
             return True
@@ -4704,6 +4757,7 @@ class Jogo:
             self.tela.blit(c, c.get_rect(center=(x, y)))
 
     def tela_pausa(self, dt):
+        self.som_heli()  # fora do jogo: para o barulho da helice
         self.desenhar()
         sh = pygame.Surface((W, H), pygame.SRCALPHA)
         sh.fill((0, 0, 0, 160))
@@ -5289,7 +5343,7 @@ class Jogo:
         self.desenhar_hud()
         if self.toque and self.estado == "jogo" and self.fake is None:
             self.desenhar_toque()
-        if self.intro_cap2 is not None:
+        if self.intro_cap2 is not None and self.estado == "jogo":
             self.desenhar_titulo_cap2()
 
     def pos_trem(self, el):
@@ -5608,8 +5662,6 @@ class Jogo:
                     if z.hp <= 0:
                         self.matar(z, math.atan2(z.y - oy, z.x - ox))
                     self.som("fuzil", 0.35)
-        if random.random() < dt * 2:
-            self.som("helicoptero", 0.8)
         self.tremor = max(self.tremor, 1.5 if d < 300 else 0)
         return False
 
@@ -6033,7 +6085,7 @@ class Jogo:
             for i in self.revelados:
                 b = m.bunkers[i]
                 caixa = [mv for mv in m.moveis if mv.get("predio") is b and "revela" in mv]
-                if caixa and not caixa[0]["aberto"]:
+                if caixa and not caixa[0]["aberto"] and any(it[0] == "peca" for it in caixa[0]["itens"]):
                     destinos.append(((b["x"] + b["w"] / 2) * T, (b["y"] + b["h"] / 2) * T, (120, 220, 90)))
         cxm = r.x + 4 + TAM / 2
         cym = r.y + 4 + TAM / 2

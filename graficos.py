@@ -1150,8 +1150,24 @@ def criar_sons():
         sons["fogo"] = fazer(passa_baixa(ruido(len(t)), 8) * (0.6 + 0.4 * np.abs(np.sin(2 * np.pi * 3 * t))), 0.12)
         t = t_(1.2)
         sons["comer"] = fazer(passa_baixa(ruido(len(t)), 3) * (np.sin(2 * np.pi * 4 * t) > 0.3), 0.2)
-        t = t_(1.6)
-        sons["helicoptero"] = fazer(passa_baixa(ruido(len(t)), 3) * (0.5 + 0.5 * (np.sin(2 * np.pi * 9 * t) > 0)), 0.5)
+        # helice: "tuc-tuc-tuc" grave e ritmado (5 batidas por segundo) + motor, em volta (repete sem emenda)
+        t = t_(2.0)
+        n = len(t)
+        heli = np.zeros(n)
+        nb = int(freq * 0.13)
+        tb = np.arange(nb) / freq
+        batida = (passa_baixa(ruido(nb), 6) * 1.2 + np.sin(2 * np.pi * 52 * tb) * 0.9) * np.exp(-tb * 26)
+        for k in range(10):
+            i = int(k * n / 10)
+            fim = min(n, i + nb)
+            heli[i:fim] += batida[:fim - i]
+        heli += 0.10 * np.sin(2 * np.pi * 160 * t) + 0.05 * np.sin(2 * np.pi * 320 * t)  # zumbido do motor
+        vento = passa_baixa(ruido(n + 2000), 8)
+        rampa = np.linspace(0, 1, 2000)
+        vento_ = vento[:n].copy()
+        vento_[:2000] = vento[:2000] * rampa + vento[n:n + 2000] * (1 - rampa)
+        heli += 0.5 * vento_
+        sons["helicoptero"] = fazer(heli, 0.55)
     except Exception:
         return {}
     return sons

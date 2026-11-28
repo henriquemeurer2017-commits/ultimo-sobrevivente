@@ -601,7 +601,7 @@ class Mundo:
             if i >= 2:
                 arsenal += [["fuzil", 1], ["556", 60]]
             if i >= 3 or porte == "grande":
-                arsenal += [["katana", 1], ["rifle", 1], ["308", 20]]
+                arsenal += [["rifle", 1], ["308", 20]]  # a katana e as outras da loja ficam SO na loja
             vistos_, limpo_ = set(), []
             for it_, q_ in arsenal:  # cada arma uma vez so (a municao repetida soma)
                 if it_ in ARMAS_IDS and it_ in vistos_:
