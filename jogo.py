@@ -380,6 +380,7 @@ class Jogo:
             self.desenhar_caido()
             self.desenhar_mic()
             self.desenhar_convite()
+            self.desenhar_avisos_dono()
         pygame.display.flip()
 
     def iniciar_piloto(self):
@@ -837,6 +838,8 @@ class Jogo:
                 self.recorde.pop("nick_ok", None)
                 self.t_amigos = 0
         self.online.chamar("meus_amigos", {"p_chave": self.recorde["chave"]}, lista)
+        if not self.__dict__.get("nao_e_dono_do_jogo"):
+            self.online.chamar("lista_jogadores", {"p_chave": self.recorde["chave"]}, self.chegou_lista_jogadores)
         rec = self.recorde
         meu = (rec.get("dias", 0), rec.get("zumbis", 0), rec.get("resgates", 0))
         if meu != self.__dict__.get("rec_enviado"):
@@ -845,6 +848,79 @@ class Jogo:
                     self.rec_enviado = meu
             self.online.chamar("salvar_recorde", {"p_chave": rec["chave"], "p_dias": int(meu[0]),
                                                   "p_zumbis": int(meu[1]), "p_resgates": int(meu[2])}, foi)
+
+    # ---------------------------------------------------------------- so para o dono do jogo (Leandro)
+    def chegou_lista_jogadores(self, ok, r):
+        if not ok:
+            return
+        if not isinstance(r, list):
+            self.nao_e_dono_do_jogo = True  # nao e o dono: nunca mais pede
+            return
+        primeira = self.__dict__.get("lista_admin") is None
+        self.lista_admin = r
+        vistos = set(self.recorde.get("jogadores_vistos", []))
+        online_antes = self.__dict__.get("online_antes", set())
+        online_agora = set()
+        mudou = False
+        for j in r:
+            n = j.get("nick", "")
+            if n == self.nick():
+                continue
+            if n not in vistos:
+                vistos.add(n)
+                mudou = True
+                self.aviso_dono(f"NOVO JOGADOR: {n} entrou no seu jogo!")
+            if j.get("online"):
+                online_agora.add(n)
+                if n not in online_antes and not primeira:
+                    self.aviso_dono(f"{n} está jogando agora!")
+        self.online_antes = online_agora
+        if mudou:
+            self.recorde["jogadores_vistos"] = sorted(vistos)
+            self.gravar_recorde()
+
+    def aviso_dono(self, txt):
+        self.__dict__.setdefault("avisos_dono", []).append([txt, time.time()])
+        self.som("pegar", 0.7)
+
+    def desenhar_avisos_dono(self):
+        avs = [a for a in self.__dict__.get("avisos_dono", []) if time.time() - a[1] < 9]
+        self.avisos_dono = avs
+        for k, (txt, t0) in enumerate(avs[-3:]):
+            caixa = pygame.Rect(W // 2 - 300, 84 + k * 46, 600, 40)
+            self.painel(caixa, 235)
+            pygame.draw.rect(self.tela, (255, 210, 90), caixa, 2, border_radius=10)
+            self.texto(txt, (caixa.centerx, caixa.y + 9), self.f_med2, (255, 230, 150), centro=True)
+
+    def tela_jogadores(self, dt):
+        """So o dono do jogo ve: todo mundo que ja entrou no jogo, quem esta jogando agora e o recorde."""
+        self.desenhar_fundo_menu(dt)
+        if pygame.K_ESCAPE in self.teclas:
+            self.estado = "menu"
+            return
+        lst = [j for j in (self.__dict__.get("lista_admin") or []) if j.get("nick") != self.nick()]
+        self.texto("JOGADORES", (W // 2, 60), self.f_titulo, (255, 210, 90), centro=True)
+        n_on = sum(1 for j in lst if j.get("online"))
+        self.texto(f"{len(lst)} pessoas de fora já entraram  ·  {n_on} jogando agora  (só você vê esta tela)",
+                   (W // 2, 112), self.f_med2, (230, 220, 200), centro=True)
+        caixa = pygame.Rect(W // 2 - 460, 140, 920, 470)
+        self.painel(caixa, 210)
+        for k, (rot, x) in enumerate((("Nome", 60), ("Dias", 470), ("Zumbis", 590), ("Resgates", 720))):
+            self.texto(rot, (caixa.x + x, caixa.y + 10), self.f_peq, (255, 220, 140))
+        if not lst:
+            self.texto("Ainda não entrou ninguém de fora. Quando entrar, aparece aqui!", (W // 2, caixa.y + 200),
+                       self.f_med2, (200, 200, 200), centro=True)
+        for i, j in enumerate(lst[:13]):
+            y = caixa.y + 40 + i * 33
+            pygame.draw.circle(self.tela, (60, 230, 90) if j.get("online") else (90, 90, 90), (caixa.x + 36, y + 11), 7)
+            self.texto(j.get("nick", "?"), (caixa.x + 60, y), self.f_med2, (240, 240, 240) if j.get("online") else (190, 190, 190))
+            for v, x in ((j.get("dias", 0), 470), (j.get("zumbis", 0), 590), (j.get("resgates", 0), 720)):
+                self.texto(str(v), (caixa.x + x, y), self.f_med2, (255, 230, 150))
+        if len(lst) > 13:
+            self.texto(f"... e mais {len(lst) - 13}", (W // 2, caixa.bottom - 26), self.f_peq, (200, 200, 200), centro=True)
+        self.texto("bolinha verde = jogando agora", (W // 2, 622), self.f_peq, (150, 220, 150), centro=True)
+        if self.botao("Voltar", W // 2, 650, w=260):
+            self.estado = "menu"
 
     def desenhar_convite(self):
         """Pedido de amizade: aparece em cima da tela. E so clicar (ou tocar) em Aceitar."""
@@ -1383,6 +1459,12 @@ class Jogo:
             self.estado = "amigos"
             self.t_amigos = 0
             return
+        if self.__dict__.get("lista_admin") is not None:  # so o dono do jogo tem este botao
+            y += 64
+            n_on_ = sum(1 for j in self.lista_admin if j.get("online") and j.get("nick") != self.nick())
+            if self.botao(f"Jogadores ({n_on_} jogando)" if n_on_ else "Jogadores", W // 2, y):
+                self.estado = "jogadores"
+                return
         if not self.recorde.get("nick_ok"):  # depois que o nome fica registrado, nao da mais para trocar
             y += 64
             if self.botao("Trocar meu nome", W // 2, y):
