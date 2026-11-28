@@ -361,6 +361,7 @@ class Jogo:
         if not piloto:
             self.cuidar_online(dt)
             self.cuidar_grupo(dt)
+            self.desenhar_mic()
             self.desenhar_convite()
         pygame.display.flip()
 
@@ -986,6 +987,42 @@ class Jogo:
             self.estado = self.__dict__.get("amigos_volta") or "menu"
             self.amigos_volta = None
 
+    def desenhar_mic(self):
+        """Botao do microfone: aparece quando tem amigo no seu mundo. Clica liga, clica de novo desliga."""
+        self.rect_mic = None
+        if self.estado != "jogo" or not self.grupo.ligado or not self.outros_aqui():
+            return
+        r = pygame.Rect(22, 500, 64, 64)
+        self.rect_mic = r
+        est = self.grupo.estado_mic()
+        ligado = est == "ligado"
+        if time.time() - self.__dict__.get("t_falando", 0) > 0.25:
+            self.t_falando = time.time()
+            self.falando = self.grupo.falando()
+        mx, my = pygame.mouse.get_pos()
+        hover = r.collidepoint(mx, my)
+        cor = (40, 150, 70) if ligado else ((120, 110, 40) if est == "pedindo" else (70, 40, 40))
+        pygame.draw.circle(self.tela, (10, 10, 12), r.center, 34)
+        pygame.draw.circle(self.tela, tuple(min(255, c + 30) for c in cor) if hover else cor, r.center, 31)
+        cx, cy = r.center
+        pygame.draw.rect(self.tela, (240, 240, 240), (cx - 8, cy - 20, 16, 26), border_radius=8)  # o microfone
+        pygame.draw.arc(self.tela, (240, 240, 240), (cx - 14, cy - 10, 28, 24), 3.4, 6.0, 3)
+        pygame.draw.line(self.tela, (240, 240, 240), (cx, cy + 14), (cx, cy + 20), 3)
+        pygame.draw.line(self.tela, (240, 240, 240), (cx - 8, cy + 20), (cx + 8, cy + 20), 3)
+        if not ligado:
+            pygame.draw.line(self.tela, (255, 80, 70), (cx - 20, cy - 20), (cx + 20, cy + 20), 5)
+        txt = {"ligado": "MICROFONE LIGADO", "pedindo": "Permita o microfone...",
+               "negado": "Microfone bloqueado"}.get(est, "Clique para falar")
+        self.texto(txt, (r.right + 10, r.y + 10), self.f_peq, (150, 240, 160) if ligado else (230, 220, 210))
+        if est == "negado":
+            self.texto("Clique no cadeado ao lado do endereço do site e permita o microfone.", (r.right + 10, r.y + 32),
+                       self.f_peq, (255, 170, 140))
+        elif self.falando:
+            self.texto("Falando: " + ", ".join(sorted(self.falando)), (r.right + 10, r.y + 32), self.f_peq, (120, 230, 255))
+        if self.click and hover:
+            self.grupo.mic(not ligado)
+            self.click = False
+
     def outros_aqui(self):
         """Os amigos que estao no MESMO mundo e capitulo que voce."""
         if not self.mundo:
@@ -1000,7 +1037,7 @@ class Jogo:
             and self.recorde.get("nick_ok") == self.nick()
         sala = (self.__dict__.get("sala_grupo") or self.nick()).lower() if no_mundo else None
         if sala != self.grupo.sala:
-            self.grupo.entrar(sala) if sala else self.grupo.sair()
+            self.grupo.entrar(sala, self.nick()) if sala else self.grupo.sair()
             self.outros = {}
             self.t_grupo_entrou = time.time()
         if not sala:
@@ -1929,6 +1966,9 @@ class Jogo:
         return any((z.x - wx) ** 2 + (z.y - wy) ** 2 < (z.r + 22) ** 2 for z in self.zumbis)
 
     def mouse_no_hud(self, pos):
+        rm = self.__dict__.get("rect_mic")
+        if rm and rm.collidepoint(pos):
+            return True
         if self.estado == "jogo" and self.zumbi_no_mouse(pos):
             return False
         for r, _ in getattr(self, "rects_rapidos", ()):
@@ -5760,6 +5800,11 @@ class Jogo:
                     so_.fill((90, 90, 90, 160), special_flags=pygame.BLEND_RGBA_MULT)
                 tela.blit(so_, (ox_ - so_.get_width() / 2, oy_ - so_.get_height() / 2))
                 self.texto(o.get("nick", "?"), (ox_, oy_ - 40), self.f_peq, (120, 230, 255), centro=True)
+                if o.get("nick") in self.__dict__.get("falando", ()):  # esta falando no microfone
+                    lx_ = ox_ + self.f_peq.size(o.get("nick", "?"))[0] / 2 + 10
+                    for k_ in range(3):
+                        pygame.draw.arc(tela, (120, 230, 255), (lx_ - 6 + k_ * 4, oy_ - 40, 10 + k_ * 6, 16 + k_ * 4),
+                                        -0.9, 0.9, 2)
                 vf = max(0.0, min(1.0, o.get("vida", 100) / 100))
                 pygame.draw.rect(tela, (20, 20, 20), (ox_ - 18, oy_ - 26, 36, 5))
                 pygame.draw.rect(tela, (90, 220, 110) if vf > 0.4 else (230, 80, 60), (ox_ - 18, oy_ - 26, int(36 * vf), 5))

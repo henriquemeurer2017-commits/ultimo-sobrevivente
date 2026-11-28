@@ -95,13 +95,13 @@ class Grupo:
         self.ligado = ligado and NAVEGADOR
         self.sala = None
 
-    def entrar(self, sala):
+    def entrar(self, sala, eu=""):
         self.sair()
         if not self.ligado or not sala:
             return
         try:
             import platform
-            platform.window.grupoEntrar(str(sala))
+            platform.window.grupoEntrar(str(sala), str(eu))
             self.sala = sala
         except Exception as e:
             print("grupo: nao entrou", e)
@@ -124,6 +124,29 @@ class Grupo:
             platform.window.grupoEnviar(evento, json.dumps(dados))
         except Exception:
             pass
+
+    def mic(self, liga):
+        """Liga ou desliga o seu microfone (os amigos te escutam)."""
+        try:
+            import platform
+            platform.window.vozMic(bool(liga))
+        except Exception:
+            pass
+
+    def estado_mic(self):
+        try:
+            import platform
+            return str(platform.window.vozEstado())
+        except Exception:
+            return "desligado"
+
+    def falando(self):
+        """Os amigos que estao falando agora."""
+        try:
+            import platform
+            return set(json.loads(str(platform.window.vozFalando() or "[]")))
+        except Exception:
+            return set()
 
     def pegar(self):
         """As mensagens que chegaram dos outros: lista de {"event": ..., "payload": {...}}."""

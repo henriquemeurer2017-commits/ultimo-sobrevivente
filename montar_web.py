@@ -374,7 +374,10 @@ window.supaPegar = function (id) {
             const m = JSON.parse(e.data);
             if (m.event === "phx_reply" && m.topic === topico()) pronto = true;
             if (m.event === "broadcast" && m.payload) {
-                msgs.push({event: m.payload.event, payload: m.payload.payload});
+                const pl = m.payload.payload || {};
+                if (m.payload.event === "voz") { vozSinal(pl); return; }   // conversa do microfone: fica aqui no JS
+                if (m.payload.event === "pos" && pl.nick) vozViu(pl.nick);
+                msgs.push({event: m.payload.event, payload: pl});
                 if (msgs.length > 300) msgs.splice(0, msgs.length - 300);
             }
         };
@@ -383,8 +386,9 @@ window.supaPegar = function (id) {
         batida = setInterval(() => { if (ws && ws.readyState === 1)
             ws.send(JSON.stringify({topic: "phoenix", event: "heartbeat", payload: {}, ref: String(++ref)})); }, 25000);
     }
-    window.grupoEntrar = function (s) { window.grupoSair(); sala = encodeURIComponent(String(s).toLowerCase()); abrir(); };
-    window.grupoSair = function () { sala = null; pronto = false; clearInterval(batida); msgs = [];
+    window.grupoEntrar = function (s, nome) { window.grupoSair(); sala = encodeURIComponent(String(s).toLowerCase());
+        eu = String(nome || ""); abrir(); };
+    window.grupoSair = function () { sala = null; pronto = false; clearInterval(batida); msgs = []; vozFecharTudo();
         if (ws) { const w = ws; ws = null; try { w.close(); } catch (e) {} } };
     window.grupoEnviar = function (ev, json) {
         if (!ws || !pronto || ws.readyState !== 1) return;
@@ -392,6 +396,126 @@ window.supaPegar = function (id) {
             payload: {type: "broadcast", event: String(ev), payload: JSON.parse(String(json))}}));
     };
     window.grupoPegar = function () { const s = JSON.stringify(msgs); msgs = []; return s; };
+
+    // ---------------- MICROFONE: a voz vai direto de um jogador para o outro (WebRTC), o canal so apresenta um ao outro
+    let eu = "", mic = null, micLigado = false, estadoVoz = "desligado";
+    const pares = {};   // nome do amigo -> {pc, visto, audio, pend}
+    const ICE = [{urls: "stun:stun.l.google.com:19302"}, {urls: "stun:stun1.l.google.com:19302"}];
+    function sinal(obj) {
+        if (!ws || !pronto || ws.readyState !== 1) return;
+        ws.send(JSON.stringify({topic: topico(), event: "broadcast", ref: String(++ref),
+            payload: {type: "broadcast", event: "voz", payload: obj}}));
+    }
+    function trilha() { return micLigado && mic ? mic.getAudioTracks()[0] : null; }
+    function criar(nick, ofertante) {
+        const pc = new RTCPeerConnection({iceServers: ICE});
+        const par = {pc, visto: Date.now(), criado: Date.now(), audio: null, pend: [], ofertante};
+        pares[nick] = par;
+        if (ofertante) {
+            const t = pc.addTransceiver("audio", {direction: "sendrecv"});
+            t.sender.replaceTrack(trilha()).catch(() => {});
+        }
+        pc.onicecandidate = e => { if (e.candidate) sinal({de: eu, para: nick, tipo: "ice", c: e.candidate.toJSON()}); };
+        pc.ontrack = e => {
+            const a = new Audio();
+            a.autoplay = true;
+            a.srcObject = (e.streams && e.streams[0]) || new MediaStream([e.track]);
+            par.audio = a;
+            a.play().catch(() => {});
+        };
+        pc.onconnectionstatechange = () => { if (pc.connectionState === "failed" || pc.connectionState === "closed") fechar(nick); };
+        return par;
+    }
+    function fechar(nick) {
+        const par = pares[nick];
+        if (!par) return;
+        delete pares[nick];
+        try { par.pc.close(); } catch (e) {}
+        if (par.audio) { par.audio.srcObject = null; }
+    }
+    function vozFecharTudo() { for (const n of Object.keys(pares)) fechar(n); }
+    async function vozViu(nick) {
+        if (!eu || nick === eu) return;
+        const par = pares[nick];
+        if (par) { par.visto = Date.now(); return; }
+        if (eu < nick) {   // o de nome "menor" liga para o outro (assim os dois nao ligam ao mesmo tempo)
+            const p = criar(nick, true);
+            try {
+                await p.pc.setLocalDescription(await p.pc.createOffer());
+                sinal({de: eu, para: nick, tipo: "offer", sdp: p.pc.localDescription.sdp});
+            } catch (e) { fechar(nick); }
+        }
+    }
+    async function vozSinal(d) {
+        if (!eu || d.para !== eu || !d.de) return;
+        let par = pares[d.de];
+        try {
+            if (d.tipo === "offer") {
+                if (par) fechar(d.de);
+                par = criar(d.de, false);
+                await par.pc.setRemoteDescription({type: "offer", sdp: d.sdp});
+                const t = par.pc.getTransceivers()[0];
+                if (t) { t.direction = "sendrecv"; t.sender.replaceTrack(trilha()).catch(() => {}); }
+                await par.pc.setLocalDescription(await par.pc.createAnswer());
+                sinal({de: eu, para: d.de, tipo: "answer", sdp: par.pc.localDescription.sdp});
+                par.pend.forEach(c => par.pc.addIceCandidate(c).catch(() => {}));
+                par.pend = [];
+            } else if (d.tipo === "answer" && par && par.ofertante) {
+                await par.pc.setRemoteDescription({type: "answer", sdp: d.sdp});
+                par.pend.forEach(c => par.pc.addIceCandidate(c).catch(() => {}));
+                par.pend = [];
+            } else if (d.tipo === "ice" && par) {
+                if (par.pc.remoteDescription) par.pc.addIceCandidate(d.c).catch(() => {});
+                else par.pend.push(d.c);
+            }
+        } catch (e) { console.log("voz:", e); }
+    }
+    // amigo sumiu: desliga. Ligacao que nao pegou: tenta de novo
+    setInterval(() => {
+        const agora = Date.now();
+        for (const n of Object.keys(pares)) {
+            const p = pares[n];
+            if (agora - p.visto > 10000) fechar(n);
+            else if (p.ofertante && p.pc.connectionState !== "connected" && agora - p.criado > 15000) fechar(n);
+        }
+    }, 3000);
+    // o navegador so deixa tocar som depois de um clique: a cada clique, garante que a voz dos amigos esta tocando
+    document.addEventListener("pointerdown", () => {
+        for (const n in pares) if (pares[n].audio && pares[n].audio.paused) pares[n].audio.play().catch(() => {});
+    });
+    window.vozMic = async function (liga) {
+        if (liga) {
+            try {
+                if (!mic) {
+                    estadoVoz = "pedindo";
+                    mic = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}});
+                }
+                micLigado = true;
+                estadoVoz = "ligado";
+            } catch (e) { estadoVoz = "negado"; micLigado = false; return; }
+        } else { micLigado = false; estadoVoz = "desligado"; }
+        for (const n in pares) {
+            const t = pares[n].pc.getTransceivers()[0];
+            if (t) t.sender.replaceTrack(trilha()).catch(() => {});
+            if (pares[n].audio) pares[n].audio.play().catch(() => {});
+        }
+    };
+    window.vozEstado = function () { return estadoVoz; };
+    // quem esta falando agora (o volume que chega de cada amigo)
+    window.vozFalando = function () {
+        const r = [];
+        for (const n in pares) {
+            try {
+                const t = pares[n].pc.getTransceivers()[0];
+                const f = t && t.receiver.getSynchronizationSources ? t.receiver.getSynchronizationSources() : [];
+                if (f.length && f[0].audioLevel > 0.03 && Date.now() - f[0].timestamp < 600) r.push(n);
+            } catch (e) {}
+        }
+        return JSON.stringify(r);
+    };
+    window.vozConectados = function () {
+        return Object.keys(pares).filter(n => pares[n].pc.connectionState === "connected").length;
+    };
 })();
 </script>
 </body>"""
