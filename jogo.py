@@ -99,6 +99,36 @@ class Zumbi:
             self.vel = rnd.uniform(40, 48)
             self.r = 14
             self.dano = 14
+        elif tipo == "congelado":
+            self.hp = 140
+            self.vel = rnd.uniform(50, 60)
+            self.r = 13
+            self.dano = 9
+        elif tipo == "flamejante":
+            self.hp = 110
+            self.vel = rnd.uniform(70, 82)
+            self.r = 12
+            self.dano = 11
+        elif tipo == "toxico":
+            self.hp = 150
+            self.vel = rnd.uniform(48, 58)
+            self.r = 14
+            self.dano = 9
+        elif tipo == "rastejante":
+            self.hp = 55
+            self.vel = rnd.uniform(175, 200)
+            self.r = 9
+            self.dano = 6
+        elif tipo == "fantasma":
+            self.hp = 120
+            self.vel = rnd.uniform(80, 95)
+            self.r = 12
+            self.dano = 12
+        elif tipo == "demonio":
+            self.hp = 700
+            self.vel = rnd.uniform(95, 105)
+            self.r = 18
+            self.dano = 24
         else:
             self.hp = 100
             self.vel = rnd.uniform(52, 74)
@@ -171,6 +201,8 @@ class Jogo:
                       "cuspidor": [G.sprite_zumbi(r, "cuspidor") for _ in range(3)],
                       "gritador": [G.sprite_zumbi(r, "gritador") for _ in range(3)],
                       "bombeiro": [G.sprite_zumbi(r, "bombeiro") for _ in range(3)]}
+        for tipo_ in ("congelado", "flamejante", "toxico", "rastejante", "fantasma", "demonio"):
+            self.spr_z[tipo_] = [G.sprite_zumbi(r, tipo_) for _ in range(2 if tipo_ == "demonio" else 3)]
         self.spr_morto = {}
         for tipo, lst in self.spr_z.items():
             self.spr_morto[tipo] = []
@@ -825,6 +857,8 @@ class Jogo:
                 self.dif_novo = escolha = id_d
             if escolha == id_d:
                 pygame.draw.rect(self.tela, d_["cor"], r, 2, border_radius=7)
+        self.texto(f"{CAPITULOS_MODO[escolha]} capítulos", (campo.right + 12 + 254, campo.y + 2), self.f_peq,
+                   DIFICULDADES[escolha]["cor"])
         criar = self.botao_peq("Criar mundo", pygame.Rect(campo.right + 12, campo.y + 62, 248, 46), (60, 90, 50))
         if criar or (pygame.K_RETURN in self.teclas):
             nome_final = nome.strip() or f"Mundo {len(mundos) + 1}"
@@ -1107,7 +1141,7 @@ class Jogo:
             self.msg("Save estragado, começando de novo.")
             yield from self.novo_jogo_passos()
             return
-        definir_tamanho(N_CAP2 if d.get("capitulo", 1) == 2 else N_CAP1)
+        definir_tamanho(N_CAP2 if d.get("capitulo", 1) >= 2 else N_CAP1)
         yield from self.preparar_passos(d["seed"])
         m = self.mundo
         cresceu = d.get("tam", 512) != N
@@ -1152,7 +1186,7 @@ class Jogo:
         self.calca = d.get("calca", 0.0)
         self.dificuldade = d.get("dificuldade", "medio")
         self.capitulo = d.get("capitulo", 1)
-        if self.capitulo == 2:
+        if self.capitulo >= 2:
             self.fechar_portas_metro()
         self.miras = d.get("miras", [])
         self.reforco_mochila = d.get("reforco_mochila", 0)
@@ -1694,7 +1728,13 @@ class Jogo:
         self.texto("O baú fica na sua base: guarde aqui o que não cabe na mochila.  (E ou ESC fecha)",
                    (W // 2, 672), self.f_peq, (200, 195, 180), centro=True)
 
+    def cap(self):
+        return CAPITULOS.get(self.capitulo, CAPITULOS[1])
+
     def estacao(self):
+        e = self.cap().get("estacao")  # Terra Congelada: sempre inverno; deserto e inferno: sempre verao
+        if e is not None:
+            return e
         return ((self.dia - 1) // DIAS_ESTACAO) % len(ESTACOES)
 
     def tingir(self, s, copa=False):
@@ -1702,9 +1742,10 @@ class Jogo:
         if s is None:
             return s
         _, mult, soma, _, _ = ESTACOES[self.estacao()]
-        if self.capitulo == 2:  # DIMENSAO SOMBRIA: tudo roxo e avermelhado
-            mult = (mult[0] * 0.92, mult[1] * 0.72, mult[2] * 1.08)
-            soma = (soma[0] + 22, soma[1] - 4, soma[2] + 30)
+        c_ = self.cap()
+        if c_["mult"]:  # cada capitulo tem a sua cor: roxo, gelo, deserto, veneno, pantano, cinza, inferno
+            mult = (mult[0] * c_["mult"][0], mult[1] * c_["mult"][1], mult[2] * c_["mult"][2])
+            soma = (soma[0] + c_["soma"][0], soma[1] + c_["soma"][1], soma[2] + c_["soma"][2])
         if mult == (1, 1, 1) and not any(soma):
             return s
         arr = pygame.surfarray.pixels3d(s)
@@ -3174,7 +3215,7 @@ class Jogo:
             if not self.__dict__.get("radio_consertado"):
                 self.inv["peca"] -= PECAS_RADIO
             self.radio_consertado = True  # se voce morrer, da para chamar o helicoptero de novo
-            self.resgate = TEMPO_RESGATE * (1.25 if self.capitulo == 2 else 1.0)  # na dimensao sombria demora mais
+            self.resgate = TEMPO_RESGATE * (1.0 if self.capitulo == 1 else 1.15 + 0.05 * self.capitulo)  # depois demora mais
             self.hora = 9.0  # o resgate acontece de dia: da para ver os zumbis chegando
             self.chuva = False
             self.msg("RÁDIO: \"Recebido! Helicóptero a caminho. Aguente firme!\"", (255, 230, 120))
@@ -3273,12 +3314,13 @@ class Jogo:
 
     def equipar_zumbi(self, z):
         """Alguns zumbis nascem com taco/machado na mao, capacete ou colete."""
-        if self.capitulo == 2 and not getattr(z, "forte", False):  # dimensao sombria: zumbi mais forte e rapido
+        if self.capitulo >= 2 and not getattr(z, "forte", False):  # cada capitulo: zumbi mais forte e rapido
             z.forte = True
-            z.hp *= 1.5
-            z.vel *= 1.15
-            z.dano *= 1.35
-        if z.tipo in ("gigante", "cuspidor", "gritador", "bombeiro"):
+            f_ = FORCA_CAP.get(self.capitulo, FORCA_CAP[8])
+            z.hp *= f_[0]
+            z.vel *= f_[1]
+            z.dano *= f_[2]
+        if z.tipo in ("gigante", "cuspidor", "gritador", "bombeiro") or z.tipo in AVISO_ZUMBI:
             return z
         r = random.random()
         if r < 0.10:
@@ -3300,6 +3342,25 @@ class Jogo:
             return
         self.zumbis.remove(z)
         self.mortes += 1
+        if z.tipo == "flamejante":  # explode em fogo quando morre
+            for _ in range(30):
+                a_ = random.uniform(0, 6.283)
+                v_ = random.uniform(60, 260)
+                self.particula(z.x, z.y, math.cos(a_) * v_, math.sin(a_) * v_, random.uniform(0.3, 0.7),
+                               random.choice([(255, 200, 60), (255, 120, 30), (240, 60, 20)]), random.randint(3, 6), "f")
+            dp_ = math.hypot(self.p.x - z.x, self.p.y - z.y)
+            if dp_ < 90 and not self.dirigindo:
+                self.p.vida -= 22 * (1 - dp_ / 90) * DIFICULDADES.get(self.dificuldade, {}).get("dano", 1.0)
+                self.dano_t = 0.45
+                self.msg("O FLAMEJANTE explodiu perto de você!", (255, 170, 90))
+            self.tremor = max(self.tremor, 8)
+            self.som("espingarda", 0.6)
+        if z.tipo == "demonio":
+            self.msg("Você derrotou um DEMÔNIO! Ele deixou coisas boas no chão.", (255, 140, 110))
+            for item, q in (("kit", 2), ("556", 60), ("308", 15)):
+                self.drop_id += 1
+                self.mundo.add_item_chao(dict(id=self.drop_id, x=z.x + random.uniform(-30, 30),
+                                              y=z.y + random.uniform(-30, 30), item=item, q=q))
         if z.tipo == "gigante":
             self.msg("Você derrubou um GIGANTE! Ele deixou coisas boas no chão.", (255, 220, 120))
             for item, q in (("kit", 2), ("556", 40), ("seringa" if random.random() < 0.3 else "comida", 1)):
@@ -3489,6 +3550,11 @@ class Jogo:
             self.adrenalina -= dt
             vel *= 1.35
             p.folego = 100
+        if self.__dict__.get("t_lento", 0) > 0:  # mordido pelo zumbi congelado
+            self.t_lento -= dt
+            vel *= 0.55
+            if random.random() < dt * 8:
+                self.particula(p.x, p.y, random.uniform(-30, 30), random.uniform(-40, 0), 0.5, (200, 235, 255), 3)
         if self.arma == "maos" and not mira:
             vel *= 1.12
         if self.agachado:
@@ -3636,7 +3702,7 @@ class Jogo:
                 self.gravar_recorde()
         self.t_clima -= dt
         if self.t_clima <= 0:
-            self.chuva = (not self.chuva) and random.random() < 0.45
+            self.chuva = (not self.chuva) and random.random() < 0.45 and self.cap().get("chuva", True)
             self.t_clima = random.uniform(150, 420) if self.chuva else random.uniform(240, 600)
             if self.chuva and self.estacao() == 2:
                 self.msg("Começou a NEVAR! Os zumbis ouvem e enxergam menos.", (220, 235, 255))
@@ -3823,7 +3889,8 @@ class Jogo:
         if na_cidade:
             base = {"metropole": 14, "cidade": 9}.get(cid["tipo"], 7)
             alvo = max(alvo, round(base + min(self.dia * 0.2, 3) + 1 * esc))
-        alvo = round(alvo * DIFICULDADES.get(self.dificuldade, {}).get("zumbis", 1.0) * (1.3 if self.capitulo == 2 else 1.0))
+        alvo = round(alvo * DIFICULDADES.get(self.dificuldade, {}).get("zumbis", 1.0) *
+                     FORCA_CAP.get(self.capitulo, FORCA_CAP[8])[3])
         if self.resgate is not None:
             alvo = round(10 * DIFICULDADES.get(self.dificuldade, {}).get("zumbis", 1.0))  # no resgate: sem multidao
         seguro = self.em_zona_segura(p.x, p.y)
@@ -3868,6 +3935,13 @@ class Jogo:
             self.dano_arame(z, dt)
             if z.tipo in ("cuspidor", "gritador"):
                 self.especial(z, d, dt)
+            if z.tipo in AVISO_ZUMBI and d < 480:
+                self.aviso_especial(z.tipo, AVISO_ZUMBI[z.tipo])
+            if z.tipo == "toxico" and z.estado == "perseguir":  # deixa veneno no chao
+                z.t_esp = getattr(z, "t_esp", 1.0) - dt
+                if z.t_esp <= 0:
+                    z.t_esp = 1.3
+                    self.pocas.append([z.x, z.y, 5.0])
             if 0.01 < d < p.r + z.r - 2 and not self.dirigindo and not self.telhado_b:
                 ex_ = (p.r + z.r - 2 - d) * 0.5  # se mesmo assim entrou, empurra para fora
                 nx_, ny_ = z.x - dx / d * ex_, z.y - dy / d * ex_
@@ -3941,7 +4015,10 @@ class Jogo:
             # ataque
             if d < z.r + p.r + 8 and z.t_ataque <= 0 and not seguro and self.esquiva <= 0 and not self.telhado_b \
                     and not self.dirigindo and not self.__dict__.get("embarcou") and self.no_elevado is None:
-                z.t_ataque = {"gordo": 1.4, "corredor": 0.7, "gigante": 1.7}.get(z.tipo, 1.0)
+                z.t_ataque = {"gordo": 1.4, "corredor": 0.7, "gigante": 1.7, "rastejante": 0.6,
+                              "demonio": 1.2}.get(z.tipo, 1.0)
+                if z.tipo == "congelado":  # a mordida gelada deixa voce lento
+                    self.t_lento = 2.5
                 dano_z = z.dano * DIFICULDADES.get(self.dificuldade, {}).get("dano", 1.0)
                 if self.calca > 0:  # a calca reforcada segura um pouco
                     dano_z *= 0.85
@@ -4215,13 +4292,23 @@ class Jogo:
                 tipo = "normal"
             if tipo != "gigante":  # zumbis especiais
                 r2 = random.random()
-                k2 = 2.0 if self.capitulo == 2 else 1.0  # na dimensao sombria tem o dobro de especiais
+                k2 = 2.0 if self.capitulo >= 2 else 1.0  # depois do capitulo 1 tem o dobro de especiais
                 if r2 < 0.045 * k2:
                     tipo = "cuspidor"
                 elif r2 < 0.075 * k2:
                     tipo = "gritador"
                 elif r2 < 0.11 * k2:
                     tipo = "bombeiro"
+                # o zumbi NOVO de cada capitulo (e os dos capitulos de antes, mais raros)
+                novos = [CAPITULOS[c]["zumbi"] for c in range(3, self.capitulo + 1) if CAPITULOS[c].get("zumbi")]
+                if novos and tipo in ("normal", "corredor", "gordo"):
+                    r3 = random.random()
+                    if r3 < (0.025 if novos[-1] == "demonio" else 0.10):
+                        tipo = novos[-1]
+                    elif len(novos) > 1 and r3 < 0.10 + 0.03 * (len(novos) - 1):
+                        tipo = random.choice(novos[:-1])
+                    if tipo == "demonio" and (self.resgate is not None or any(z_.tipo == "demonio" for z_ in self.zumbis)):
+                        tipo = "normal"  # so um demonio por vez
             z = self.equipar_zumbi(Zumbi(x, y, tipo, random.randrange(len(self.spr_z[tipo])), random))
             if self.resgate is not None:
                 z.estado = "perseguir"
@@ -4304,7 +4391,7 @@ class Jogo:
     def vencer(self):
         self.estado = "vitoria"
         if not self.dono:  # mundo com codigo nao ganha moedas
-            self.moedas += MOEDAS_ZERAR_CAP2 if self.capitulo == 2 else MOEDAS_ZERAR
+            self.moedas += self.cap()["moedas"]
             self.recorde["moedas"] = self.moedas
         self.recorde["resgates"] = self.recorde.get("resgates", 0) + 1
         self.recorde["dias"] = max(self.recorde.get("dias", 0), self.dia)
@@ -4343,27 +4430,37 @@ class Jogo:
                    if thor else "O helicóptero levou você para a zona segura. Parabéns, sobrevivente.",
                    (W // 2, 320), self.f_med2, centro=True)
         self.texto("Mundo com código de dono: não ganha moedas." if self.dono else
-                   f"+{MOEDAS_ZERAR_CAP2 if self.capitulo == 2 else MOEDAS_ZERAR} MOEDAS por zerar o "
-                   f"{'CAPÍTULO 2' if self.capitulo == 2 else 'capítulo 1'}!  (agora você tem {self.moedas})", (W // 2, 366),
-                   self.f_med, (255, 220, 110), centro=True)
-        if self.capitulo == 1:
-            self.texto("No caminho, o helicóptero entrou numa LUZ ROXA no céu... e o motor começou a falhar!",
-                       (W // 2, 402), self.f_med, (210, 160, 255), centro=True)
-            if self.botao("CAPÍTULO 2: a Dimensão Sombria", W // 2, 450, w=460):
-                self.ir_capitulo2()
+                   f"+{self.cap()['moedas']} MOEDAS por zerar o CAPÍTULO {self.capitulo}!  (agora você tem {self.moedas})",
+                   (W // 2, 366), self.f_med, (255, 220, 110), centro=True)
+        total = CAPITULOS_MODO.get(self.dificuldade, 5)
+        prox = self.capitulo + 1
+        if prox <= total and prox in CAPITULOS:
+            cp = CAPITULOS[prox]
+            self.texto(f"No caminho, o helicóptero entrou em {cp['luz']}... e o motor começou a falhar!",
+                       (W // 2, 402), self.f_med, cp["cor"], centro=True)
+            if self.botao(f"CAPÍTULO {prox}: {cp['nome']}", W // 2, 450, w=520):
+                self.ir_capitulo(prox)
                 return
             if self.botao("Menu", W // 2, 516):
                 self.mundo = None
                 self.estado = "menu"
         else:
-            self.texto("VOCÊ ZEROU OS DOIS CAPÍTULOS! Você é uma lenda.", (W // 2, 410), self.f_med, (255, 220, 110),
-                       centro=True)
-            if self.botao("Menu", W // 2, 470):
+            nome_d = DIFICULDADES.get(self.dificuldade, DIFICULDADES["medio"])["nome"]
+            self.texto(f"VOCÊ ZEROU OS {total} CAPÍTULOS DO MODO {nome_d.upper()}! Você é uma lenda.", (W // 2, 410),
+                       self.f_med, (255, 220, 110), centro=True)
+            if self.dificuldade != "dificil":
+                mais = "Difícil (8 capítulos)" if self.dificuldade == "medio" else "Médio (5) ou no Difícil (8)"
+                self.texto(f"Quer mais? Crie um mundo no {mais}.", (W // 2, 440), self.f_peq,
+                           (220, 210, 190), centro=True)
+            if self.botao("Menu", W // 2, 490):
                 self.mundo = None
                 self.estado = "menu"
 
     def ir_capitulo2(self):
-        """Depois de zerar: voce e o Thor atravessam o portal. Mundo novo, mesmas coisas na mochila."""
+        self.ir_capitulo(2)
+
+    def ir_capitulo(self, prox):
+        """Depois de zerar: voce e o Thor vao para o proximo capitulo. Mundo novo, mesmas coisas na mochila."""
         leva = dict(inv=dict(self.inv), armas=list(self.armas), pente=dict(self.pente), silen=list(self.silen),
                     arma=self.arma, niveis=dict(self.niveis), miras=list(self.miras),
                     reforco_mochila=self.reforco_mochila, nivel_mochila=self.nivel_mochila, colete=self.colete,
@@ -4377,17 +4474,18 @@ class Jogo:
             self.thor_voltou = True
         else:
             thor = dict(vida=cao.get("vida", 100), fome=cao.get("fome", 100), sede=cao.get("sede", 100)) if tinha_thor else None
-        semente = (self.mundo.seed * 7 + 13) % (10 ** 9) if self.mundo else None
+        semente = (self.mundo.seed * 7 + 13 * prox) % (10 ** 9) if self.mundo else None
 
         def passos():
             yield from self.novo_jogo_passos(seed=semente, tamanho=N_CAP2)
             for k, v in leva.items():
                 if k == "nome":
-                    self.nome_mundo = v + " · Cap. 2"
+                    self.nome_mundo = v.split(" · Cap. ")[0] + f" · Cap. {prox}"
                 else:
                     setattr(self, k, v)
             self.inv.pop("peca", None)
-            self.capitulo = 2
+            self.capitulo = prox
+            self.radio_consertado = False
             self.fechar_portas_metro()
             self.cache_chao.clear()
             self.cache_copa.clear()
@@ -4495,8 +4593,9 @@ class Jogo:
                 self.msg("O THOR ESTÁ VIVO! A luz roxa trouxe ele de volta!", (255, 220, 140))
             else:
                 self.msg("O Thor saiu junto! Ele está do seu lado, abanando o rabo.", (255, 220, 140))
-        self.msg("Esse lugar é estranho... o céu é ROXO e os zumbis são MAIS FORTES.", (230, 200, 255))
-        self.msg("Ache as 5 peças do rádio de novo e chame o resgate. Zerando: +18 MOEDAS!", (255, 220, 110))
+        self.msg(f"Esse lugar é estranho... {self.cap()['desc']}", self.cap()["cor"])
+        self.msg(f"Ache as 5 peças do rádio de novo e chame o resgate. Zerando: +{self.cap()['moedas']} MOEDAS!",
+                 (255, 220, 110))
 
     def desenhar_titulo_cap2(self):
         t = self.intro_cap2
@@ -4508,10 +4607,12 @@ class Jogo:
             return
         a = min(1.0, tq / 1.2) * min(1.0, (dur - tq) / 1.5)
         img = self.__dict__.get("img_cap2")
-        if img is None:
-            img = self.img_cap2 = self.f_morte.render("CAPÍTULO 2", True, (215, 150, 255))
-            self.img_cap2_s = self.f_morte.render("CAPÍTULO 2", True, (30, 0, 40))
-            self.img_cap2_sub = self.f_grande.render("A DIMENSÃO SOMBRIA", True, (240, 225, 255))
+        if img is None or self.__dict__.get("img_cap2_n") != self.capitulo:
+            c_ = self.cap()
+            self.img_cap2_n = self.capitulo
+            img = self.img_cap2 = self.f_morte.render(f"CAPÍTULO {self.capitulo}", True, c_["cor"])
+            self.img_cap2_s = self.f_morte.render(f"CAPÍTULO {self.capitulo}", True, (20, 6, 10))
+            self.img_cap2_sub = self.f_grande.render(c_["nome"].upper(), True, (245, 240, 235))
         for im, (x, y) in ((self.img_cap2_s, (W // 2 + 6, 150 + 7)), (img, (W // 2, 150)), (self.img_cap2_sub, (W // 2, 230))):
             c = im.copy()
             c.set_alpha(int(255 * a))
@@ -4924,10 +5025,17 @@ class Jogo:
             if vis.collidepoint(z.x, z.y):
                 sx = z.x - camx
                 sy = z.y - camy
-                sh = {"gordo": self.spr_sombra_g, "gigante": self.spr_sombra_gg}.get(z.tipo, self.spr_sombra)
-                tela.blit(sh, (sx - sh.get_width() / 2 + 4, sy - sh.get_height() / 2 + 6))
+                sh = {"gordo": self.spr_sombra_g, "gigante": self.spr_sombra_gg,
+                      "demonio": self.spr_sombra_g}.get(z.tipo, self.spr_sombra)
+                if z.tipo != "fantasma":
+                    tela.blit(sh, (sx - sh.get_width() / 2 + 4, sy - sh.get_height() / 2 + 6))
                 ang = math.degrees(z.ang_vis) + math.sin(z.balanco) * 6
                 spr = self.rot((z.tipo, z.var), self.spr_z[z.tipo][z.var], ang)
+                if z.tipo == "fantasma":  # de longe quase nao da para ver
+                    dfa = math.hypot(z.x - p.x, z.y - p.y)
+                    if dfa > 190:
+                        spr = spr.copy()
+                        spr.set_alpha(max(22, int(255 - (dfa - 190) * 1.3)))
                 if z.flash > 0:
                     spr = spr.copy()
                     spr.fill((120, 120, 120, 0), special_flags=pygame.BLEND_RGBA_ADD)
@@ -4936,6 +5044,11 @@ class Jogo:
                     self.desenhar_equip_zumbi(tela, z, sx, sy, math.radians(ang))
                 if z.viu > 0 and z.estado != "perseguir":
                     self.texto("?", (sx, sy - 30), self.f_med, (255, 220, 90), centro=True)
+                if z.tipo == "demonio":  # barra de vida do demonio
+                    fr = max(0, z.hp / (700 * FORCA_CAP.get(self.capitulo, FORCA_CAP[8])[0]))
+                    pygame.draw.rect(tela, (20, 10, 10), (sx - 32, sy - 46, 64, 8), border_radius=3)
+                    pygame.draw.rect(tela, (255, 70, 40), (sx - 31, sy - 45, int(62 * fr), 6), border_radius=3)
+                    self.texto("DEMÔNIO", (sx, sy - 58), self.f_peq, (255, 120, 90), centro=True)
                 if z.tipo == "gigante":  # barra de vida do gigante
                     fr = max(0, z.hp / 1100)
                     pygame.draw.rect(tela, (20, 10, 10), (sx - 32, sy - 52, 64, 8), border_radius=3)
@@ -5046,7 +5159,7 @@ class Jogo:
             tela.blit(self.spr_torre, ((m.torre["x"] + 4.5) * T - camx - 75, (m.torre["y"] + 4.5) * T - camy - 75))
         if self.metro is None:
             self.desenhar_elevados(camx, camy, vis)
-            if self.capitulo == 2:  # na dimensao sombria a estacao fica escondida embaixo da mata
+            if self.capitulo >= 2:  # depois do capitulo 1 a estacao fica escondida embaixo da mata
                 self.cobrir_estacoes(camx, camy, vis)
         # jogador debaixo de arvore/capim: contorno
         if m.no_capim(p.x, p.y) or self.debaixo_arvore():
@@ -5716,8 +5829,9 @@ class Jogo:
         self.texto(f"Dia {self.dia}  ·  {h:02d}:{mi:02d}  ·  {ESTACOES[self.estacao()][0]}{clima}", (64, 22), self.f_med)
         d_ = DIFICULDADES.get(self.dificuldade, DIFICULDADES["medio"])
         self.texto(d_["nome"], (24, 96), self.f_peq, d_["cor"])
-        if self.capitulo == 2:
-            self.texto("Capítulo 2 · Dimensão Sombria", (24, 166), self.f_peq, (210, 160, 255))
+        if self.capitulo >= 2:
+            self.texto(f"Capítulo {self.capitulo} de {CAPITULOS_MODO.get(self.dificuldade, 5)} · {self.cap()['nome']}",
+                       (24, 166), self.f_peq, self.cap()["cor"])
         if self.dirigindo:
             g = self.dirigindo.get("gas", 0)
             self.texto(f"CARRO  ·  gasolina {int(g)}%  ·  {int(abs(self.vel_carro) / 4)} km/h  ·  E sai",

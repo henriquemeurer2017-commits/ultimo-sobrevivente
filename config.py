@@ -157,7 +157,47 @@ LOJA_PACOTES = [("Munição de AK-47 x120", {"556": 120}, 25), ("Cartuchos x40",
                 ("Kit médico x3", {"kit": 3}, 30)]
 CODIGO_DONO = "DONO"
 MOEDAS_ZERAR = 6
-MOEDAS_ZERAR_CAP2 = 18    # moedas por zerar o capitulo 2 (a dimensao sombria)          # moedas ganhas cada vez que zera o jogo (resgate)
+MOEDAS_ZERAR_CAP2 = 18
+# ---------------------------------------------------------------- CAPITULOS
+# Facil: 3 capitulos · Medio: 5 · Dificil: 8. Os capitulos sao iguais em todo modo;
+# cada um e um LUGAR diferente, mais dificil, e tem um ZUMBI NOVO.
+CAPITULOS_MODO = {"facil": 3, "medio": 5, "dificil": 8}
+CAPITULOS = {
+    1: dict(nome="O Começo", cor=(140, 230, 150), mult=None, soma=None, zumbi=None, moedas=6,
+            desc="", luz=""),
+    2: dict(nome="A Dimensão Sombria", cor=(215, 150, 255), mult=(0.92, 0.72, 1.08), soma=(22, -4, 30), zumbi=None,
+            moedas=18, desc="o céu é ROXO e os zumbis são MAIS FORTES.", luz="uma LUZ ROXA no céu"),
+    3: dict(nome="A Terra Congelada", cor=(170, 220, 255), mult=(0.86, 0.94, 1.08), soma=(46, 56, 74),
+            zumbi="congelado", estacao=2, moedas=22, desc="tudo é GELO e NEVE. Cuidado com o zumbi CONGELADO!",
+            luz="uma NEVASCA azul gigante"),
+    4: dict(nome="O Deserto de Fogo", cor=(255, 170, 80), mult=(1.16, 0.96, 0.66), soma=(44, 22, -8),
+            zumbi="flamejante", estacao=0, chuva=False, moedas=26,
+            desc="é um DESERTO quente. O zumbi FLAMEJANTE explode quando morre!", luz="uma TEMPESTADE DE FOGO"),
+    5: dict(nome="A Cidade Tóxica", cor=(170, 255, 90), mult=(0.86, 1.04, 0.62), soma=(0, 18, -6),
+            zumbi="toxico", moedas=30, desc="o ar é VERDE e venenoso. O zumbi TÓXICO deixa veneno no chão!",
+            luz="uma NUVEM VERDE venenosa"),
+    6: dict(nome="O Pântano Escuro", cor=(150, 200, 120), mult=(0.52, 0.64, 0.46), soma=(-6, 2, -8),
+            zumbi="rastejante", moedas=34, desc="é um PÂNTANO escuro. O RASTEJANTE é pequeno e muito rápido!",
+            luz="uma NÉVOA verde escura"),
+    7: dict(nome="A Terra dos Fantasmas", cor=(200, 215, 240), mult=(0.58, 0.58, 0.68), soma=(44, 44, 56),
+            zumbi="fantasma", moedas=38, desc="é tudo cinza e frio. O FANTASMA fica invisível de longe!",
+            luz="um VENTO GELADO cheio de vozes"),
+    8: dict(nome="O Inferno", cor=(255, 90, 70), mult=(1.22, 0.62, 0.50), soma=(46, -10, -12),
+            zumbi="demonio", estacao=0, chuva=False, moedas=50,
+            desc="é o INFERNO. Cuidado com o DEMÔNIO: ele é enorme e rápido!", luz="um PORTAL DE FOGO"),
+}
+# quanto mais forte o zumbi fica em cada capitulo: vida, velocidade, dano, quantidade
+FORCA_CAP = {1: (1.0, 1.0, 1.0, 1.0), 2: (1.5, 1.15, 1.35, 1.3), 3: (1.7, 1.17, 1.45, 1.35),
+             4: (1.9, 1.19, 1.55, 1.4), 5: (2.1, 1.21, 1.65, 1.45), 6: (2.3, 1.23, 1.75, 1.5),
+             7: (2.5, 1.25, 1.85, 1.6), 8: (2.8, 1.28, 2.0, 1.7)}
+AVISO_ZUMBI = {
+    "congelado": "ZUMBI CONGELADO! A mordida dele te deixa LENTO por uns segundos.",
+    "flamejante": "ZUMBI FLAMEJANTE! Ele EXPLODE quando morre: mate de longe!",
+    "toxico": "ZUMBI TÓXICO! Ele deixa VENENO verde no chão por onde passa.",
+    "rastejante": "RASTEJANTE! Pequeno, fraco, mas MUITO rápido.",
+    "fantasma": "FANTASMA! Ele fica INVISÍVEL de longe. Use a lanterna e fique atento!",
+    "demonio": "DEMÔNIO! Enorme, forte e rápido. Use suas melhores armas!",
+}    # moedas por zerar o capitulo 2 (a dimensao sombria)          # moedas ganhas cada vez que zera o jogo (resgate)
 # lanternas: (nome, alcance da luz, abertura, pisca falhando?)
 LANTERNAS = [("Lanterna velha", 330, 0.34, True), ("Lanterna boa", 480, 0.42, False),
              ("Lanterna tática", 640, 0.50, False), ("Holofote militar", 840, 0.58, False)]

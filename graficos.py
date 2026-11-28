@@ -368,6 +368,40 @@ def sprite_zumbi(rnd, tipo):
         pygame.draw.circle(s, (250, 210, 60), (c + 3, c), 4)
         pygame.draw.line(s, (120, 20, 16), (c - 13, c), (c - 9, c), 4)  # aba de tras do capacete
         return s
+    if tipo == "congelado":  # azul de gelo, com cristais
+        pele = (rnd.randint(150, 175), rnd.randint(200, 220), rnd.randint(230, 250))
+        s = _boneco((60, 90, 130), pele, (210, 235, 255), zumbi=True, rnd=rnd, ombro=13)
+        for _ in range(7):
+            x, y = rnd.randint(26, 46), rnd.randint(24, 48)
+            pygame.draw.polygon(s, (235, 250, 255), [(x, y - 4), (x + 2, y), (x, y + 4), (x - 2, y)])
+        return s
+    if tipo == "flamejante":  # pele queimada com brasas
+        pele = (rnd.randint(70, 90), rnd.randint(40, 50), rnd.randint(30, 40))
+        s = _boneco((40, 30, 26), pele, (30, 20, 16), zumbi=True, rnd=rnd, ombro=13)
+        for _ in range(10):
+            x, y = rnd.randint(24, 48), rnd.randint(22, 50)
+            pygame.draw.circle(s, rnd.choice([(255, 140, 30), (255, 200, 60), (240, 80, 20)]), (x, y), rnd.randint(2, 3))
+        return s
+    if tipo == "toxico":  # verde escuro, inchado, com manchas roxas
+        pele = (rnd.randint(70, 90), rnd.randint(120, 140), rnd.randint(50, 64))
+        s = _boneco((80, 60, 90), pele, (40, 50, 30), zumbi=True, rnd=rnd, ombro=15)
+        for _ in range(6):
+            pygame.draw.circle(s, (150, 60, 170), (rnd.randint(26, 46), rnd.randint(24, 48)), rnd.randint(2, 4))
+        pygame.draw.circle(s, (120, 255, 60), (36, 36), 15, 2)
+        return s
+    if tipo == "rastejante":  # pequeno, marrom de lama
+        pele = (rnd.randint(100, 120), rnd.randint(90, 104), rnd.randint(60, 72))
+        base = _boneco((70, 56, 40), pele, (40, 30, 20), zumbi=True, rnd=rnd, ombro=11)
+        return pygame.transform.smoothscale(base, (56, 56))
+    if tipo == "fantasma":  # branco azulado, meio transparente
+        s = _boneco((200, 210, 230), (225, 232, 245), (240, 245, 255), zumbi=True, rnd=rnd, ombro=12)
+        s.fill((255, 255, 255, 170), special_flags=pygame.BLEND_RGBA_MULT)
+        return s
+    if tipo == "demonio":  # enorme, vermelho, com chifres
+        base = _boneco((60, 10, 10), (190, 40, 30), (20, 0, 0), zumbi=True, rnd=rnd, ombro=17)
+        for lado in (-1, 1):
+            pygame.draw.polygon(base, (240, 230, 200), [(36, 36 + lado * 5), (46, 36 + lado * 13), (40, 36 + lado * 4)])
+        return pygame.transform.smoothscale(base, (104, 104))
     if tipo == "corredor":
         pele = (rnd.randint(140, 160), rnd.randint(120, 136), rnd.randint(110, 122))
         return _boneco(roupa, pele, cabelo, zumbi=True, rnd=rnd, ombro=11)
