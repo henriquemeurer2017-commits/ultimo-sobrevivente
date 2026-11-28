@@ -325,6 +325,20 @@ document.getElementById("ts-voltar").onclick = function () { location.reload(); 
 })();
 </script>
 </body>"""
+    baixar = """
+<script>
+// salva o mundo num arquivo (vai para a pasta Downloads)
+window.baixarMundo = function (texto, nome) {
+    const url = URL.createObjectURL(new Blob([String(texto)], {type: "application/json"}));
+    const l = document.createElement("a");
+    l.href = url; l.download = String(nome);
+    document.body.appendChild(l); l.click(); l.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+};
+</script>
+</body>"""
+    if "window.baixarMundo" not in html:
+        html = html.replace("</body>", baixar, 1)
     if 'id="instalar"' not in html:
         html = html.replace("</body>", instalar, 1)
     with open(pagina, "w", encoding="utf-8") as f:
