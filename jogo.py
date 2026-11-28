@@ -150,6 +150,22 @@ class Zumbi:
         self.mao = None        # "taco" ou "machado" na mao
         self.capacete = False
         self.colete = False
+        Zumbi.proximo_id += 1
+        self.id = Zumbi.proximo_id   # numero do zumbi: jogando junto, todos os jogos sabem que e o MESMO zumbi
+
+
+Zumbi.proximo_id = 0
+
+
+class PessoaRede:
+    """Um amigo no mundo, do jeito que os zumbis do dono do mundo enxergam ele."""
+    r = 12
+
+    def __init__(self, o):
+        self.x = o.get("x", 0)
+        self.y = o.get("y", 0)
+        self.nick = o.get("nick", "?")
+        self.caido = bool(o.get("caido"))
 
 
 class Jogo:
@@ -1069,6 +1085,32 @@ class Jogo:
             if m.get("event") == "reviver" and d.get("para") == self.nick():
                 self.fui_revivido(d)
                 continue
+            if m.get("event") == "zumbis":
+                self.receber_zumbis(d)
+                continue
+            if m.get("event") == "tiro" and d.get("nick") in self.outros:
+                o_ = self.outros[d["nick"]]
+                if self.mundo and o_.get("seed") == self.mundo.seed:
+                    for k_, r_ in enumerate(d.get("r", [])[:16]):
+                        self.rastros.append([r_[0], r_[1], r_[2], r_[3], 0.11, 0.11])
+                    dist_ = math.hypot(o_.get("x", 0) - self.p.x, o_.get("y", 0) - self.p.y)
+                    if dist_ < 1400:
+                        self.som("silencioso" if d.get("sil") else d.get("arma", "pistola"), 0.8 * (1 - dist_ / 1400))
+                continue
+            if m.get("event") == "dano" and self.sou_dono_do_grupo():
+                self.receber_dano(d)
+                continue
+            if m.get("event") == "abate":
+                if not self.sou_dono_do_grupo():
+                    self.receber_abate(d)
+                continue
+            if m.get("event") == "mordida" and d.get("para") == self.nick():
+                p_ = self.p
+                if self.estado == "jogo" and self.__dict__.get("caido") is None and not self.__dict__.get("espectador") \
+                        and not self.dirigindo and not self.telhado_b and self.esquiva <= 0 \
+                        and not self.em_zona_segura(p_.x, p_.y):
+                    self.levar_mordida(float(d.get("dano", 5)), float(d.get("base", 5)), d.get("tipo", "normal"))
+                continue
             if m.get("event") == "pos" and d.get("nick") and d.get("nick") != self.nick():
                 d["t"] = agora
                 novo = d["nick"] not in self.outros
@@ -1096,8 +1138,13 @@ class Jogo:
             self.msg(f"Esse grupo já está cheio (no máximo {MAX_GRUPO} pessoas).", (255, 170, 140))
         self.t_pos -= dt
         if self.t_pos <= 0:
-            self.t_pos = 0.12
+            self.t_pos = 0.2
             p = self.p
+            fila = self.__dict__.get("tiros_fila")
+            if fila:
+                self.grupo.enviar("tiro", {"nick": self.nick(), "arma": self.tiro_arma[0], "sil": self.tiro_arma[1],
+                                           "r": fila[-16:]})
+                self.tiros_fila = []
             self.grupo.enviar("pos", {"nick": self.nick(), "x": round(p.x, 1), "y": round(p.y, 1),
                                       "ang": round(p.ang, 2), "arma": self.arma, "vida": round(p.vida),
                                       "seed": self.mundo.seed, "cap": self.capitulo,
@@ -3999,11 +4046,19 @@ class Jogo:
         self.fazer_barulho(x, y, 2000)
         self.som("espingarda", 1.0)
 
-    def ferir_zumbi(self, z, dano, ang):
+    def ferir_zumbi(self, z, dano, ang, rede=False):
+        if getattr(z, "rede", False):  # zumbi do dono do mundo: quem decide a vida dele e o jogo do dono
+            self.grupo.enviar("dano", {"id": z.id, "dano": round(dano, 1), "ang": round(ang, 2), "de": self.nick()})
+            z.flash = 0.08
+            for _ in range(5):
+                a2 = ang + random.uniform(-0.6, 0.6)
+                v2 = random.uniform(60, 220)
+                self.particula(z.x, z.y, math.cos(a2) * v2, math.sin(a2) * v2, random.uniform(0.25, 0.5), (140, 10, 12), 3)
+            return
         a_ = ARMAS[ARMA_IDX.get(self.arma, 0)]
-        if a_.get("congela"):
+        if a_.get("congela") and not rede:
             z.t_frio = 2.5
-        if a_.get("queima"):
+        if a_.get("queima") and not rede:
             z.t_fogo = 3.0
         if z.tipo == "bombeiro":  # roupa grossa de bombeiro: metade do dano
             dano *= 0.5
@@ -4060,6 +4115,11 @@ class Jogo:
         if z not in self.zumbis:
             return
         self.zumbis.remove(z)
+        quem = getattr(z, "ultimo_de", None)
+        if self.sou_dono_do_grupo():
+            self.grupo.enviar("abate", {"id": z.id, "de": quem or self.nick()})
+        if quem and quem != self.nick():
+            self.mortes -= 1  # quem matou foi o amigo (conta no jogo dele)
         self.mortes += 1
         if z.tipo == "flamejante":  # explode em fogo quando morre
             for _ in range(30):
@@ -4154,6 +4214,7 @@ class Jogo:
         disp = a["disp"] * (0.35 if mira else 1.0) * (1.7 if movendo and not mira else 1.0) * (2.0 if p.braco else 1.0)
         ox = p.x + math.cos(p.ang) * 22
         oy = p.y + math.sin(p.ang) * 22
+        n_rastros = len(self.rastros)
         for _ in range(a["balas"]):
             ang = p.ang + random.gauss(0, disp)
             # a conta do tiro comeca no CENTRO do personagem (antes comecava no cano, e o zumbi grudado
@@ -4186,11 +4247,16 @@ class Jogo:
                 queda = 1.0 - 0.6 * (tt / a["alcance"]) if a["id"] == "espingarda" else 1.0
                 self.ferir_zumbi(z, a["dano"] * queda * random.uniform(0.9, 1.1), ang)
                 fim_vis = tt
-            self.rastros.append([ox, oy, p.x + dx * max(fim_vis, 22), p.y + dy * max(fim_vis, 22), 0.06])
+            self.rastros.append([ox, oy, p.x + dx * max(fim_vis, 22), p.y + dy * max(fim_vis, 22), 0.11, 0.11])
             if not alvos and fim < a["alcance"]:
                 for _ in range(3):
                     self.particula(p.x + dx * fim, p.y + dy * fim, random.uniform(-60, 60), random.uniform(-60, 60), 0.25,
                                    (230, 220, 160), 2)
+        if self.outros_aqui():  # jogando junto: os amigos tambem veem a sua bala
+            fila = self.__dict__.setdefault("tiros_fila", [])
+            for r_ in self.rastros[n_rastros:][:4]:
+                fila.append([round(r_[0]), round(r_[1]), round(r_[2]), round(r_[3])])
+            self.tiro_arma = (a["id"], sil)
         # capsula
         pa = p.ang + math.pi / 2
         self.particula(p.x + math.cos(p.ang) * 10, p.y + math.sin(p.ang) * 10, math.cos(pa) * 90 + random.uniform(-20, 20),
@@ -4389,8 +4455,14 @@ class Jogo:
                 if not r:
                     it["pego"] = True
                 self.som("pegar", 0.5)
-        # zumbis
-        self.atualizar_zumbis(dt)
+        # zumbis (jogando no mundo de um amigo: os zumbis sao os dele)
+        if self.zumbis_do_dono():
+            self.espelhar_zumbis(dt)
+        else:
+            if any(getattr(z, "rede", False) for z in self.zumbis):  # o dono saiu: volta a ter zumbis seus
+                self.zumbis = [z for z in self.zumbis if not getattr(z, "rede", False)]
+            self.atualizar_zumbis(dt)
+            self.mandar_zumbis(dt)
         self.atualizar_acido(dt)
         self.atualizar_cachorro(dt)
         self.tremor = max(0.0, self.tremor - 30 * dt)
@@ -4660,9 +4732,11 @@ class Jogo:
         zonas = list(self.zonas_seguras())
         self.arames = [c for c in self.construidos if c["tipo"] in ("arame", "espinhos")]
         remover = []
+        pessoas = self.pessoas_no_mundo()  # voce e os amigos: o zumbi vai atras do mais perto
         for z in self.zumbis:
-            dx = p.x - z.x
-            dy = p.y - z.y
+            pa = p if len(pessoas) == 1 else min(pessoas, key=lambda q: (q.x - z.x) ** 2 + (q.y - z.y) ** 2)
+            dx = pa.x - z.x
+            dy = pa.y - z.y
             d = math.hypot(dx, dy)
             if d > 2000 or (d > 1700 and z.estado == "vagar" and self.resgate is None):
                 remover.append(z)
@@ -4689,8 +4763,8 @@ class Jogo:
                 if z.t_esp <= 0:
                     z.t_esp = 1.3
                     self.pocas.append([z.x, z.y, 5.0])
-            if 0.01 < d < p.r + z.r - 2 and not self.dirigindo and not self.telhado_b:
-                ex_ = (p.r + z.r - 2 - d) * 0.5  # se mesmo assim entrou, empurra para fora
+            if 0.01 < d < pa.r + z.r - 2 and not self.dirigindo and not self.telhado_b:
+                ex_ = (pa.r + z.r - 2 - d) * 0.5  # se mesmo assim entrou, empurra para fora
                 nx_, ny_ = z.x - dx / d * ex_, z.y - dy / d * ex_
                 if not self.mundo.bloqueado(nx_, ny_, z.r):
                     z.x, z.y = nx_, ny_
@@ -4708,16 +4782,16 @@ class Jogo:
                 z.t_pensar = 0.25
                 if self.resgate is not None and d < 1600:
                     z.estado = "perseguir"
-                    z.alvo = (p.x, p.y)
+                    z.alvo = (pa.x, pa.y)
                 elif self.zumbi_ve(z, d, visao, seguro):
                     z.viu += 0.25
                     if z.estado == "perseguir" or z.viu >= 1.0 or d < 75:
                         z.estado = "perseguir"
-                        z.alvo = (p.x, p.y)
+                        z.alvo = (pa.x, pa.y)
                     else:
                         # desconfiou: para e vira para olhar
                         z.parado = True
-                        z.ang = math.atan2(p.y - z.y, p.x - z.x)
+                        z.ang = math.atan2(pa.y - z.y, pa.x - z.x)
                         dif = (z.ang - z.ang_vis + math.pi) % (2 * math.pi) - math.pi
                         z.ang_vis += dif * 0.5
                 elif z.estado == "perseguir":
@@ -4729,7 +4803,7 @@ class Jogo:
                     if z.t_vagar <= 0:
                         if na_cidade and d > 300 and random.random() < 0.45:
                             # na cidade eles andam pelas ruas, chegando aos poucos perto de voce
-                            z.ang = math.atan2(p.y - z.y, p.x - z.x) + random.uniform(-0.8, 0.8)
+                            z.ang = math.atan2(pa.y - z.y, pa.x - z.x) + random.uniform(-0.8, 0.8)
                             z.parado = False
                             z.na_rua = True
                         else:
@@ -4737,7 +4811,7 @@ class Jogo:
                             z.parado = random.random() < 0.4
                         z.t_vagar = random.uniform(2, 7)
             if z.estado == "perseguir":
-                z.alvo = (p.x, p.y)
+                z.alvo = (pa.x, pa.y)
             if z.estado in ("perseguir", "investigar") and z.alvo:
                 ax = z.alvo[0] - z.x
                 ay = z.alvo[1] - z.y
@@ -4749,10 +4823,10 @@ class Jogo:
                     vel *= self.no_arame(z, dt)
                     if getattr(z, "t_frio", 0) > 0:  # congelado: anda bem devagar
                         vel *= 0.4
-                    if z.estado == "perseguir" and d < p.r + z.r + 2:
+                    if z.estado == "perseguir" and d < pa.r + z.r + 2:
                         vel = 0  # ja encostou em voce: nao entra dentro do seu corpo
                     ang_ = math.atan2(ay, ax)
-                    if z.tipo == "cuspidor" and 130 < d < 360 and m.linha_livre(z.x, z.y, p.x, p.y):
+                    if z.tipo == "cuspidor" and 130 < d < 360 and m.linha_livre(z.x, z.y, pa.x, pa.y):
                         vel = 0  # fica de longe cuspindo
                         z.ang = ang_
                     elif z.tipo == "gritador" and z.estado == "perseguir" and d < 170:
@@ -4762,32 +4836,16 @@ class Jogo:
                 rapido = 0.55 if getattr(z, "na_rua", False) and na_cidade else 0.3
                 self.passo_zumbi(z, z.ang, z.vel * rapido * dt * self.no_arame(z, dt), vagando=True)
             # ataque
-            if d < z.r + p.r + 8 and z.t_ataque <= 0 and not seguro and self.esquiva <= 0 and not self.telhado_b \
+            tempo_ataque = {"gordo": 1.4, "corredor": 0.7, "gigante": 1.7, "rastejante": 0.6, "demonio": 1.2}
+            if pa is not p:  # o zumbi pegou um AMIGO: avisa o jogo dele (la ele perde a vida)
+                if d < z.r + pa.r + 8 and z.t_ataque <= 0 and not pa.caido:
+                    z.t_ataque = tempo_ataque.get(z.tipo, 1.0)
+                    self.grupo.enviar("mordida", {"para": pa.nick, "tipo": z.tipo, "base": round(z.dano, 1),
+                                                  "dano": round(z.dano * DIFICULDADES.get(self.dificuldade, {}).get("dano", 1.0), 1)})
+            elif d < z.r + p.r + 8 and z.t_ataque <= 0 and not seguro and self.esquiva <= 0 and not self.telhado_b \
                     and not self.dirigindo and not self.__dict__.get("embarcou") and self.no_elevado is None:
-                z.t_ataque = {"gordo": 1.4, "corredor": 0.7, "gigante": 1.7, "rastejante": 0.6,
-                              "demonio": 1.2}.get(z.tipo, 1.0)
-                if z.tipo == "congelado":  # a mordida gelada deixa voce lento
-                    self.t_lento = 2.5
-                dano_z = z.dano * DIFICULDADES.get(self.dificuldade, {}).get("dano", 1.0)
-                if self.calca > 0:  # a calca reforcada segura um pouco
-                    dano_z *= 0.85
-                    self.calca = max(0.0, self.calca - z.dano * 0.4)
-                    if self.calca <= 0:
-                        self.msg("Sua CALÇA reforçada rasgou!", (255, 170, 120))
-                if self.colete > 0:  # o colete segura boa parte da mordida
-                    dano_z *= 0.55
-                    self.colete = max(0.0, self.colete - z.dano * 0.8)
-                    if self.colete <= 0:
-                        self.msg("Seu COLETE quebrou! Faça outro na bancada.", (255, 170, 120))
-                p.vida -= dano_z
-                self.tremor = max(self.tremor, 6 if z.tipo != "gigante" else 14)
-                self.machucar()
-                self.dano_t = 0.45
-                self.som("dor", 0.7)
-                if self.acao and self.acao["tipo"] != "torre":
-                    self.acao = None
-                for _ in range(4):
-                    self.particula(p.x, p.y, random.uniform(-90, 90), random.uniform(-90, 90), 0.4, (150, 10, 12), 3)
+                z.t_ataque = tempo_ataque.get(z.tipo, 1.0)
+                self.levar_mordida(z.dano * DIFICULDADES.get(self.dificuldade, {}).get("dano", 1.0), z.dano, z.tipo)
             # gemidos
             z.t_gemido -= dt
             if z.t_gemido <= 0:
@@ -5005,6 +5063,130 @@ class Jogo:
             z = self.equipar_zumbi(Zumbi(x, y, tipo, random.randrange(len(self.spr_z[tipo])), random))
             z.parado = random.random() < 0.6
             self.zumbis.append(z)
+
+    def levar_mordida(self, dano_z, dano_base, tipo):
+        p = self.p
+        if tipo == "congelado":  # a mordida gelada deixa voce lento
+            self.t_lento = 2.5
+        if self.calca > 0:  # a calca reforcada segura um pouco
+            dano_z *= 0.85
+            self.calca = max(0.0, self.calca - dano_base * 0.4)
+            if self.calca <= 0:
+                self.msg("Sua CALÇA reforçada rasgou!", (255, 170, 120))
+        if self.colete > 0:  # o colete segura boa parte da mordida
+            dano_z *= 0.55
+            self.colete = max(0.0, self.colete - dano_base * 0.8)
+            if self.colete <= 0:
+                self.msg("Seu COLETE quebrou! Faça outro na bancada.", (255, 170, 120))
+        p.vida -= dano_z
+        self.tremor = max(self.tremor, 6 if tipo != "gigante" else 14)
+        self.machucar()
+        self.dano_t = 0.45
+        self.som("dor", 0.7)
+        if self.acao and self.acao["tipo"] != "torre":
+            self.acao = None
+        for _ in range(4):
+            self.particula(p.x, p.y, random.uniform(-90, 90), random.uniform(-90, 90), 0.4, (150, 10, 12), 3)
+
+    # ---------------------------------------------------------------- jogar junto: os MESMOS zumbis para todos
+    def pessoas_no_mundo(self):
+        """Voce e os amigos vivos no mesmo mundo (os zumbis do dono do mundo vao atras do mais perto)."""
+        lst = [self.p]
+        if self.sou_dono_do_grupo():
+            for o in self.outros_aqui():
+                if not o.get("morto"):
+                    lst.append(PessoaRede(o))
+        return lst
+
+    def sou_dono_do_grupo(self):
+        return not self.__dict__.get("sala_grupo") and bool(self.outros_aqui())
+
+    def zumbis_do_dono(self):
+        """Voce entrou no mundo de um amigo e ele esta jogando: os zumbis sao os DELE."""
+        sala = (self.__dict__.get("sala_grupo") or "").lower()
+        if not sala:
+            return False
+        dono = next((o for o in self.outros_aqui() if o.get("nick", "").lower() == sala), None)
+        return dono is not None and time.time() - self.__dict__.get("t_zumbis_rede", 0) < 3
+
+    def mandar_zumbis(self, dt):
+        """Dono do mundo: manda para os amigos onde esta cada zumbi perto deles."""
+        self.t_zrede = self.__dict__.get("t_zrede", 0) - dt
+        if self.t_zrede > 0 or not self.sou_dono_do_grupo():
+            return
+        self.t_zrede = 0.25
+        amigos = [o for o in self.outros_aqui() if not o.get("morto")]
+        lst = []
+        for z in self.zumbis:
+            if any((z.x - o.get("x", 0)) ** 2 + (z.y - o.get("y", 0)) ** 2 < 1500 ** 2 for o in amigos):
+                hp_max = getattr(z, "hp_max", None) or z.hp
+                z.hp_max = hp_max
+                lst.append([z.id, round(z.x), round(z.y), round(z.ang_vis, 2), z.tipo, z.var,
+                            round(100 * max(0, z.hp) / max(1, hp_max)), 1 if z.estado == "perseguir" else 0,
+                            z.mao or "", 1 if z.capacete else 0, 1 if z.colete else 0])
+        self.grupo.enviar("zumbis", {"de": self.nick(), "seed": self.mundo.seed, "z": lst[:60]})
+
+    def receber_zumbis(self, d):
+        """Amigo: os zumbis que o dono do mundo mandou viram os seus (o mesmo zumbi para todos)."""
+        if d.get("seed") != self.mundo.seed or (d.get("de", "").lower() != (self.__dict__.get("sala_grupo") or "").lower()):
+            return
+        self.t_zumbis_rede = time.time()
+        por_id = {z.id: z for z in self.zumbis if getattr(z, "rede", False)}
+        novos = []
+        for zid, x, y, ang, tipo, var, hp, persegue, mao, cap, col in d.get("z", []):
+            z = por_id.get(zid)
+            if z is None:
+                if tipo not in self.spr_z:
+                    continue
+                z = Zumbi(x, y, tipo, min(var, len(self.spr_z[tipo]) - 1), random)
+                z.id, z.rede = zid, True
+                z.mao, z.capacete, z.colete = mao or None, bool(cap), bool(col)
+                z.hp_max = z.hp
+            z.alvo_rede = (x, y)
+            z.ang = ang
+            z.hp = z.hp_max * hp / 100
+            z.estado = "perseguir" if persegue else "vagar"
+            z.viu = 1.0 if persegue else 0.0
+            novos.append(z)
+        self.zumbis = novos
+
+    def espelhar_zumbis(self, dt):
+        """Amigo: os zumbis do dono andam suavemente ate onde ele disse que estao."""
+        for z in self.zumbis:
+            tx, ty = getattr(z, "alvo_rede", (z.x, z.y))
+            mx_, my_ = tx - z.x, ty - z.y
+            if mx_ * mx_ + my_ * my_ > 400 ** 2:  # muito longe: pula direto
+                z.x, z.y = tx, ty
+            else:
+                k_ = min(1.0, dt * 8)
+                z.x += mx_ * k_
+                z.y += my_ * k_
+            if abs(mx_) + abs(my_) > 2:
+                z.balanco += dt * 9
+            dif = (z.ang - z.ang_vis + math.pi) % (2 * math.pi) - math.pi
+            z.ang_vis += dif * min(1.0, dt * 10)
+            z.flash -= dt
+
+    def receber_dano(self, d):
+        """Dono do mundo: um amigo acertou um zumbi."""
+        z = next((z for z in self.zumbis if z.id == d.get("id")), None)
+        if z is None:
+            return
+        z.ultimo_de = d.get("de")
+        self.ferir_zumbi(z, float(d.get("dano", 0)), float(d.get("ang", 0)), rede=True)
+
+    def receber_abate(self, d):
+        """Amigo: o dono avisou que um zumbi morreu (deixa o corpo no chao; se foi voce, conta para voce)."""
+        z = next((z for z in self.zumbis if z.id == d.get("id")), None)
+        if z is not None:
+            self.zumbis.remove(z)
+            base = self.spr_morto[z.tipo][z.var]
+            corpo = pygame.transform.rotate(base, random.uniform(0, 360))
+            s_ = random.choice(self.spr_sangue)
+            self.decalque(s_, z.x - s_.get_width() / 2, z.y - s_.get_height() / 2)
+            self.decalque(corpo, z.x - corpo.get_width() / 2, z.y - corpo.get_height() / 2)
+        if d.get("de") == self.nick():
+            self.mortes += 1
 
     def criar_zumbi(self, esc):
         p = self.p
@@ -5970,8 +6152,17 @@ class Jogo:
             elif c["tipo"] == "bau" and vis.collidepoint(c["x"], c["y"]):
                 tela.blit(self.spr_bau, (c["x"] - camx - 20, c["y"] - camy - 15))
         # tiros e particulas
-        for r in self.rastros:
-            pygame.draw.line(tela, (255, 236, 170), (r[0] - camx, r[1] - camy), (r[2] - camx, r[3] - camy), 2)
+        for r in self.rastros:  # o tiro: um risquinho fraco e a BALA amarela correndo ate o alvo
+            pygame.draw.line(tela, (150, 140, 100), (r[0] - camx, r[1] - camy), (r[2] - camx, r[3] - camy), 1)
+            tot_ = r[5] if len(r) > 5 else 0.06
+            f_ = max(0.0, min(1.0, 1 - r[4] / tot_))
+            lx_, ly_ = r[2] - r[0], r[3] - r[1]
+            comp_ = math.hypot(lx_, ly_) or 1
+            hx_, hy_ = r[0] + lx_ * f_, r[1] + ly_ * f_
+            cauda_ = min(28, comp_ * f_)
+            pygame.draw.line(tela, (255, 215, 60), (hx_ - lx_ / comp_ * cauda_ - camx, hy_ - ly_ / comp_ * cauda_ - camy),
+                             (hx_ - camx, hy_ - camy), 3)
+            pygame.draw.circle(tela, (255, 245, 170), (int(hx_ - camx), int(hy_ - camy)), 2)
         if self.flash_t > 0:
             fx, fy = self.flash_pos
             pygame.draw.circle(tela, (255, 230, 140), (int(fx - camx), int(fy - camy)), 9)
