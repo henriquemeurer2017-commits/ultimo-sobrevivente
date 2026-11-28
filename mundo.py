@@ -53,6 +53,8 @@ COR_MAPA = {
 
 
 class Mundo:
+    torre_v = 2   # 2 = a torre de radio nasce em QUALQUER lugar; 1 = jeito antigo (no canto mais longe), para mundos velhos
+
     def __init__(self, seed, aviso=None):
         aviso = aviso or (lambda txt: None)
         for txt in self.gerar(seed):
@@ -246,15 +248,25 @@ class Mundo:
 
         self.torre = None
         melhor = -1
+        lugares = []
         for _ in range(4000):
             x = rnd.randint(20, N - 30)
             y = rnd.randint(20, N - 30)
             d = math.hypot(x - sx, y - sy)
-            if d < melhor or any(math.hypot(x - c["x"], y - c["y"]) < c["raio"] + 15 for c in cs):
+            if any(math.hypot(x - c["x"], y - c["y"]) < c["raio"] + 15 for c in cs):
+                continue
+            if self.torre_v >= 2:  # jeito novo: junta todos os lugares bons (o sorteio do resto do mundo nao muda)
+                if d > 90 and len(lugares) < 400 and self._livre(x, y, 9, 9, margem=2):
+                    lugares.append((x, y))
+                continue
+            if d < melhor:
                 continue
             if self._livre(x, y, 9, 9, margem=2):
                 melhor = d
                 self.torre = (x, y)
+        if self.torre_v >= 2 and lugares:
+            # a torre pode cair em qualquer lugar: no meio do mapa, perto de um bunker, num canto...
+            self.torre = random.Random(seed + 5151).choice(lugares)
         if self.torre:
             b = self._predio("torre", self.torre[0], self.torre[1], 9, 9, None)
             self.torre = b

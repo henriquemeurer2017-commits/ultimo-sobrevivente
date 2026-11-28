@@ -1308,7 +1308,8 @@ class Jogo:
                                 "nao_amigo": f"{amigo} ainda não é seu amigo."}.get(r, "Não deu para chamar agora.")
                                if ok else "Sem internet: não deu para chamar.", time.time())
         self.online.chamar("convidar", {"p_chave": self.recorde["chave"], "p_amigo": amigo, "p_seed": self.mundo.seed,
-                                        "p_capitulo": self.capitulo, "p_dificuldade": self.dificuldade}, chegou)
+                                        "p_capitulo": self.capitulo,
+                                        "p_dificuldade": f"{self.dificuldade}|{self.__dict__.get('torre_v', 2)}"}, chegou)
 
     def entrar_no_mundo_do_amigo(self, cv):
         """Aceitou o convite: abre o MESMO mundo do amigo (mesmo mapa, capitulo e dificuldade) e vai ate ele."""
@@ -1319,9 +1320,11 @@ class Jogo:
         cap = int(cv.get("capitulo", 1))
 
         def passos():
-            yield from self.novo_jogo_passos(seed=int(cv["seed"]), tamanho=N_CAP2 if cap >= 2 else N_CAP1)
+            dif_, _, tv_ = str(cv.get("dificuldade", "medio")).partition("|")
+            yield from self.novo_jogo_passos(seed=int(cv["seed"]), tamanho=N_CAP2 if cap >= 2 else N_CAP1,
+                                             torre_v=int(tv_ or 1))
             self.capitulo = cap
-            self.dificuldade = cv.get("dificuldade", "medio")
+            self.dificuldade = dif_ or "medio"
             if cap >= 2:
                 self.fechar_portas_metro()
                 self.armas_do_lugar()
@@ -1786,8 +1789,9 @@ class Jogo:
         for _ in self.novo_jogo_passos(seed):
             pass
 
-    def novo_jogo_passos(self, seed=None, tamanho=None):
+    def novo_jogo_passos(self, seed=None, tamanho=None, torre_v=2):
         self.mundo_apagado = False
+        Mundo.torre_v = self.torre_v = torre_v
         definir_tamanho(tamanho or N_CAP1)
         seed = seed if seed is not None else random.randrange(1, 10 ** 9)
         yield from self.preparar_passos(seed)
@@ -1847,7 +1851,7 @@ class Jogo:
             feridas=[self.p.sangrando, self.p.perna, self.p.braco],
             niveis=self.niveis, miras=self.miras, reforco_mochila=self.reforco_mochila,
             colete=self.colete, capacete=self.capacete, radio_consertado=self.__dict__.get("radio_consertado", False), calca=self.calca, nivel_lanterna=self.nivel_lanterna,
-            dificuldade=self.dificuldade, capitulo=self.capitulo,
+            dificuldade=self.dificuldade, capitulo=self.capitulo, torre_v=self.__dict__.get("torre_v", 2),
             cao=dict(x=self.cao["x"], y=self.cao["y"], amigo=self.cao["amigo"], vida=self.cao.get("vida", 100),
                      fome=self.cao.get("fome", 100), sede=self.cao.get("sede", 100),
                      morto=self.cao.get("morto", False), sentado=self.cao.get("sentado", False)) if self.cao else None,
@@ -1885,6 +1889,7 @@ class Jogo:
             yield from self.novo_jogo_passos()
             return
         definir_tamanho(N_CAP2 if d.get("capitulo", 1) >= 2 else N_CAP1)
+        Mundo.torre_v = self.torre_v = d.get("torre_v", 1)  # mundos antigos: a torre continua onde estava
         yield from self.preparar_passos(d["seed"])
         m = self.mundo
         cresceu = d.get("tam", 512) != N
@@ -4264,7 +4269,9 @@ class Jogo:
                 dif = abs((ang - p.ang + math.pi) % (2 * math.pi) - math.pi)
                 if dif < 0.95 or (d < p.r + z.r + 8 and dif < 1.7) or d < p.r + z.r + 2:  # colado tambem leva
                     self.ferir_zumbi(z, a["dano"] * random.uniform(0.85, 1.15), ang)
-                    self.som("golpe", 0.6)
+                    base_ = ARMAS_LUGAR.get(a["id"], (0, a["id"]))[1]
+                    self.som("soco" if a["id"] == "maos" else ("corte" if base_ in ("faca", "facao", "katana") else "pancada"),
+                             0.75)
                     acertos += 1
                     if a.get("empurra") and z.tipo != "gigante":  # taco: joga o zumbi para tras
                         for _ in range(6):
@@ -6366,7 +6373,8 @@ class Jogo:
         return ini, ini + comp_trem
 
     def fechar_portas_metro(self):
-        """Capitulo 2: a estacao fica escondida, entao as portas do mato ficam fechadas (so entra pela escada)."""
+        """Capitulo 2: a estacao fica escondida, mas as portas do mato continuam ABERTAS: quem acha, entra."""
+        return
         m = self.mundo
         for mt in getattr(m, "metros", ()):
             for tx, ty in mt.get("portas", ()):
@@ -6382,6 +6390,8 @@ class Jogo:
             ret = pygame.Rect((x0 - 3) * T, (y0 - 3) * T, (w + 6) * T, (h + 6) * T)
             if not vis.colliderect(ret):
                 continue
+            if pygame.Rect(x0 * T, y0 * T, w * T, h * T).collidepoint(self.p.x, self.p.y):
+                continue  # voce achou e entrou: dentro, a estacao aparece
             chave = (mt["idx"], self.estacao(), self.capitulo)
             if chave not in cache:
                 if len(cache) > 6:

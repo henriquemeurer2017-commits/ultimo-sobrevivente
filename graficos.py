@@ -1121,6 +1121,23 @@ def criar_sons():
         sons["faca"] = fazer(fu + 0.35 * np.sin(2 * np.pi * 90 * t) * np.exp(-t * 35), 0.22)
         t = t_(0.25)
         sons["golpe"] = fazer(passa_baixa(ruido(len(t)), 4) * np.exp(-t * 25) + np.sin(2 * np.pi * 80 * t) * np.exp(-t * 30), 0.5)
+        # SOCO acertando: "pow" grave e cheio (o tom cai rapidinho, como um murro de verdade) + um tapa curtinho
+        t = t_(0.3)
+        tom_ = 55 + 150 * np.exp(-t * 18)
+        fase_ = 2 * np.pi * np.cumsum(tom_) / freq
+        corpo_ = np.sin(fase_) * np.exp(-t * 13)
+        tapa_ = passa_baixa(ruido(len(t)), 2) * np.exp(-t * 80) * 0.7
+        sons["soco"] = fazer(corpo_ + tapa_ + 0.25 * passa_baixa(ruido(len(t)), 6) * np.exp(-t * 25), 0.6)
+        # CORTE (faca, facao, espada): um "tsss" rapido e um toquinho
+        t = t_(0.2)
+        r_ = ruido(len(t))
+        agudo_ = (r_ - passa_baixa(r_, 3)) * np.exp(-t * 28)
+        sons["corte"] = fazer(agudo_ + 0.5 * np.sin(2 * np.pi * 140 * t) * np.exp(-t * 45), 0.32)
+        # PANCADA (taco, machado, clava): batida grossa de madeira
+        t = t_(0.3)
+        tom_ = 70 + 90 * np.exp(-t * 25)
+        fase_ = 2 * np.pi * np.cumsum(tom_) / freq
+        sons["pancada"] = fazer(np.sin(fase_) * np.exp(-t * 11) + passa_baixa(ruido(len(t)), 3) * np.exp(-t * 50) * 0.8, 0.65)
         t = t_(0.12)
         sons["clique"] = fazer(np.sin(2 * np.pi * 1800 * t) * np.exp(-t * 60), 0.3)
         t = t_(0.5)
