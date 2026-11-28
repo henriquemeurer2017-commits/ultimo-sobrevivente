@@ -172,12 +172,17 @@ class Jogo:
     intro_cap2 = None  # tempo da cena da queda do helicoptero no comeco do capitulo 2 (None = sem cena)
     toque = False      # jogando no celular/tablet (liga sozinho no primeiro toque na tela)
     # botoes da tela de toque: (tecla, texto, x, y)
-    BOTOES_TOQUE = [
-        ("e", "Pegar", 1220, 318), ("r", "Recarr.", 1220, 384), ("roda", "Arma", 1220, 450), ("espaco", "Pular", 1220, 516),
-        ("h", "Curar", 1152, 351), ("f", "Comer", 1152, 417), ("g", "Beber", 1152, 483),
-        ("v", "Mochila", 560, 40), ("m", "Mapa", 626, 40), ("x", "Thor", 692, 40), ("z", "Recua", 758, 40),
-        ("l", "Luz", 824, 40), ("b", "Constr.", 890, 40), ("esc", "Pausa", 956, 40),
+    BOTOES_TOQUE = [  # botoes GRANDES para o dedo (os do lado sao maiores que os de cima)
+        ("e", "Pegar", 1224, 292), ("r", "Recarr.", 1224, 376), ("roda", "Arma", 1224, 460), ("espaco", "Pular", 1224, 544),
+        ("h", "Curar", 1136, 334), ("f", "Comer", 1136, 418), ("g", "Beber", 1136, 502),
+        ("v", "Mochila", 520, 42), ("m", "Mapa", 594, 42), ("x", "Thor", 668, 42), ("z", "Recua", 742, 42),
+        ("l", "Luz", 816, 42), ("b", "Constr.", 890, 42), ("esc", "Pausa", 964, 42),
     ]
+    JOY_R = 95  # tamanho do joystick
+
+    @staticmethod
+    def raio_botao(by):
+        return 34 if by < 100 else 42
     capitulo = 1       # 1 = o mundo normal; 2 = a DIMENSAO SOMBRIA (depois de zerar o 1)
     no_elevado = None  # linha do trem elevado onde voce esta (la em cima)
     no_trem = None     # dentro do trem elevado: distancia ate a frente do trem
@@ -476,7 +481,7 @@ class Jogo:
         if self.estado != "jogo":  # nos menus o toque funciona como clique do mouse
             return
         for tecla, _txt, bx, by in self.BOTOES_TOQUE:
-            if (x - bx) ** 2 + (y - by) ** 2 < 32 ** 2:
+            if (x - bx) ** 2 + (y - by) ** 2 < (self.raio_botao(by) + 4) ** 2:
                 dedos[fid] = dict(papel="botao", x=x, y=y)
                 if tecla == "roda":
                     self.roda = -1
@@ -1134,6 +1139,8 @@ class Jogo:
         if self.estado != "jogo" or not self.grupo.ligado or not self.outros_aqui():
             return
         r = pygame.Rect(W - 92, 500, 64, 64)  # do lado direito, em cima da arma
+        if self.toque:  # celular: do lado dos botoes grandes (sem ficar em cima deles)
+            r = pygame.Rect(1004, 462, 72, 72)
         self.rect_mic = r
         est = self.grupo.estado_mic()
         ligado = est == "ligado"
@@ -3502,7 +3509,7 @@ class Jogo:
     def entrada_toque(self):
         dedos = self.__dict__.setdefault("dedos", {})
         mv, corre, tiro = (0.0, 0.0), False, False
-        R = 70
+        R = self.JOY_R
         joy = next((d for d in dedos.values() if d["papel"] == "joy"), None)
         if joy:
             dx, dy = joy["x"] - joy["x0"], joy["y"] - joy["y0"]
@@ -3533,20 +3540,23 @@ class Jogo:
         cam.fill((0, 0, 0, 0))
         dedos = self.__dict__.get("dedos", {})
         joy = next((d for d in dedos.values() if d["papel"] == "joy"), None)
-        cx, cy = (joy["x0"], joy["y0"]) if joy else (170, 470)
-        pygame.draw.circle(cam, (255, 255, 255, 40), (int(cx), int(cy)), 70)
-        pygame.draw.circle(cam, (255, 255, 255, 110), (int(cx), int(cy)), 70, 3)
+        JR = self.JOY_R
+        cx, cy = (joy["x0"], joy["y0"]) if joy else (200, 450)
+        pygame.draw.circle(cam, (255, 255, 255, 40), (int(cx), int(cy)), JR)
+        pygame.draw.circle(cam, (255, 255, 255, 110), (int(cx), int(cy)), JR, 3)
         kx, ky = (joy["x"], joy["y"]) if joy else (cx, cy)
-        if joy and math.hypot(kx - cx, ky - cy) > 70:
+        if joy and math.hypot(kx - cx, ky - cy) > JR:
             a = math.atan2(ky - cy, kx - cx)
-            kx, ky = cx + math.cos(a) * 70, cy + math.sin(a) * 70
-        pygame.draw.circle(cam, (255, 255, 255, 150), (int(kx), int(ky)), 30)
+            kx, ky = cx + math.cos(a) * JR, cy + math.sin(a) * JR
+        pygame.draw.circle(cam, (255, 255, 255, 150), (int(kx), int(ky)), 40)
         if not joy:
-            self.texto("andar", (cx, cy + 82), self.f_peq, (230, 230, 230), centro=True)
+            self.texto("andar", (cx, cy + JR + 10), self.f_peq, (230, 230, 230), centro=True)
         for tecla, txt, bx, by in self.BOTOES_TOQUE:
-            apertado = any((d["x"] - bx) ** 2 + (d["y"] - by) ** 2 < 32 ** 2 and d["papel"] == "botao" for d in dedos.values())
-            pygame.draw.circle(cam, (255, 220, 140, 150) if apertado else (20, 22, 28, 150), (bx, by), 29)
-            pygame.draw.circle(cam, (255, 230, 170, 200), (bx, by), 29, 2)
+            rb_ = self.raio_botao(by)
+            apertado = any((d["x"] - bx) ** 2 + (d["y"] - by) ** 2 < (rb_ + 4) ** 2 and d["papel"] == "botao"
+                           for d in dedos.values())
+            pygame.draw.circle(cam, (255, 220, 140, 150) if apertado else (20, 22, 28, 150), (bx, by), rb_)
+            pygame.draw.circle(cam, (255, 230, 170, 200), (bx, by), rb_, 2)
         tela.blit(cam, (0, 0))
         for tecla, txt, bx, by in self.BOTOES_TOQUE:
             self.texto(txt, (bx, by - 9), self.f_peq, (255, 245, 225), centro=True)
