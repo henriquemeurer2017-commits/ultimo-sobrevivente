@@ -1119,8 +1119,10 @@ class Jogo:
             self.texto("verde = jogando agora", (W // 2, 594), self.f_peq, (150, 200, 150), centro=True)
         for i, para in enumerate(a.get("enviados", [])[:6]):
             self.texto(para, (W // 2 + 152, 368 + i * 42), self.f_peq, (180, 180, 180))
-        self.texto("Logo vai dar para JOGAR JUNTO com os amigos no mesmo mundo!", (W // 2, 640), self.f_peq,
-                   (200, 200, 200), centro=True)
+        self.texto("Para JOGAR JUNTO: entre no seu mundo, aperte PAUSA e depois Amigos. Amigo verde: toque em Chamar."
+                   if not self.__dict__.get("amigos_volta") else
+                   "Amigo com bolinha VERDE está jogando agora: toque em Chamar para ele vir no seu mundo.",
+                   (W // 2, 632), self.f_peq, (200, 200, 200), centro=True)
         self.desenhar_grupo()
         if self.__dict__.get("perfil"):
             if clique_ficha is not None:
