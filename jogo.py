@@ -925,9 +925,26 @@ class Jogo:
             self.texto(j.get("nick", "?"), (caixa.x + 60, y), self.f_med2, (240, 240, 240) if j.get("online") else (190, 190, 190))
             for v, x in ((j.get("dias", 0), 470), (j.get("zumbis", 0), 590), (j.get("resgates", 0), 720)):
                 self.texto(str(v), (caixa.x + x, y), self.f_med2, (255, 230, 150))
+            # pedir amizade direto pela lista (o nome vai certinho, sem precisar escrever)
+            if self.botao_peq("Pedir amizade", pygame.Rect(caixa.x + 790, y - 2, 118, 30), (40, 90, 60)):
+                nome_ = j.get("nick", "")
+                textos = {"ok": f"Pedido enviado para {nome_}!", "aceita": f"Agora você e {nome_} são amigos!",
+                          "nao_existe": f"{nome_} ainda não terminou de registrar o nome.",
+                          "ja_amigos": f"Você e {nome_} já são amigos.", "ja_pediu": f"Você já pediu para {nome_}.",
+                          "muitos": "Você já tem pedidos demais esperando.",
+                          "sem_nome": "Seu nome ainda não foi registrado. Espere um pouco."}
+
+                def chegou_(ok, r, textos=textos):
+                    self.msg_jogadores = (textos.get(r, "Sem internet: não deu.") if ok else "Sem internet: não deu.",
+                                          time.time())
+                self.online.chamar("pedir_amizade", {"p_chave": self.recorde["chave"], "p_amigo": nome_}, chegou_)
         if len(lst) > 13:
             self.texto(f"... e mais {len(lst) - 13}", (W // 2, caixa.bottom - 26), self.f_peq, (200, 200, 200), centro=True)
-        self.texto("bolinha verde = jogando agora", (W // 2, 622), self.f_peq, (150, 220, 150), centro=True)
+        mj = self.__dict__.get("msg_jogadores")
+        if mj and time.time() - mj[1] < 6:
+            self.texto(mj[0], (W // 2, 616), self.f_med2, (150, 255, 170), centro=True)
+        else:
+            self.texto("bolinha verde = jogando agora", (W // 2, 622), self.f_peq, (150, 220, 150), centro=True)
         if self.botao("Voltar", W // 2, 650, w=260):
             self.estado = "menu"
 
