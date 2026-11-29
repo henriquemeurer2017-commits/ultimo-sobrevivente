@@ -480,11 +480,23 @@ class Jogo:
             return
         if self.estado != "jogo":  # nos menus o toque funciona como clique do mouse
             return
+        if self.__dict__.get("escolher_arma"):  # janela grande de escolher arma aberta
+            dedos[fid] = dict(papel="botao", x=x, y=y)
+            for r_, ida in self.rects_escolher_arma():
+                if r_.collidepoint(x, y):
+                    self.trocar_arma(ida)
+                    break
+            self.escolher_arma = False
+            return
+        if x > W - 330 and y > H - 160:  # tocar no quadro da arma (embaixo, na direita) abre a janela de armas
+            dedos[fid] = dict(papel="botao", x=x, y=y)
+            self.escolher_arma = True
+            return
         for tecla, _txt, bx, by in self.BOTOES_TOQUE:
             if (x - bx) ** 2 + (y - by) ** 2 < (self.raio_botao(by) + 4) ** 2:
                 dedos[fid] = dict(papel="botao", x=x, y=y)
                 if tecla == "roda":
-                    self.roda = -1
+                    self.escolher_arma = True  # abre a janela GRANDE com todas as armas
                 else:
                     k = {"espaco": pygame.K_SPACE, "esc": pygame.K_ESCAPE}.get(tecla) or getattr(pygame, "K_" + tecla)
                     self.teclas.add(k)
@@ -3552,6 +3564,34 @@ class Jogo:
             pos = self.__dict__.get("mouse_toque", (W / 2 + 160, H / 2))
         return mv, corre, False, tiro, pos
 
+    def rects_escolher_arma(self):
+        """Quadrados GRANDES de cada arma, para escolher com o dedo."""
+        n = len(self.armas)
+        col = min(6, max(1, n))
+        lw, lh = 180, 130
+        x0 = W // 2 - col * lw // 2
+        y0 = 150
+        return [(pygame.Rect(x0 + (i % col) * lw + 6, y0 + (i // col) * lh + 6, lw - 12, lh - 12), ida)
+                for i, ida in enumerate(self.armas)]
+
+    def desenhar_escolher_arma(self):
+        tela = self.tela
+        sombra = pygame.Surface((W, H), pygame.SRCALPHA)
+        sombra.fill((0, 0, 0, 170))
+        tela.blit(sombra, (0, 0))
+        self.texto("ESCOLHA A ARMA", (W // 2, 96), self.f_grande, (255, 220, 140), centro=True)
+        for r_, ida in self.rects_escolher_arma():
+            a = ARMAS[ARMA_IDX[ida]]
+            atual = ida == self.arma
+            pygame.draw.rect(tela, (70, 56, 30) if atual else (30, 32, 38), r_, border_radius=12)
+            pygame.draw.rect(tela, (255, 210, 110) if atual else (110, 110, 120), r_, 3, border_radius=12)
+            G.desenha_icone(tela, ida, r_.centerx, r_.y + 52, 2.4)
+            self.texto(a["nome"], (r_.centerx, r_.bottom - 34), self.f_peq, (240, 235, 225), centro=True)
+            if not a["melee"]:
+                self.texto(f"{self.pente.get(ida, 0)}/{self.inv.get(a['mun'], 0)}", (r_.right - 34, r_.y + 6),
+                           self.f_peq, (255, 225, 150), centro=True)
+        self.texto("toque fora para fechar", (W // 2, H - 40), self.f_peq, (200, 200, 200), centro=True)
+
     def desenhar_toque(self):
         """Joystick e botoes redondos (so no celular)."""
         tela = self.tela
@@ -3579,6 +3619,9 @@ class Jogo:
         tela.blit(cam, (0, 0))
         for tecla, txt, bx, by in self.BOTOES_TOQUE:
             self.texto(txt, (bx, by - 9), self.f_peq, (255, 245, 225), centro=True)
+        if self.__dict__.get("escolher_arma"):
+            self.desenhar_escolher_arma()
+            return
         mira = next((d for d in dedos.values() if d["papel"] == "mira"), None)
         if mira:
             pygame.draw.circle(tela, (255, 80, 60), (int(mira["x"]), int(mira["y"])), 16, 2)
