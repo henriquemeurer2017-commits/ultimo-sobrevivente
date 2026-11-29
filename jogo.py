@@ -1157,7 +1157,8 @@ class Jogo:
         self.tela.blit(sh, (0, H // 2 - 170))
         if caido is not None:
             self.texto(f"VOCÊ CAIU!  {int(caido) + 1}s", (W // 2, H // 2 - 160), self.f_grande, (255, 110, 100), centro=True)
-            self.texto("Um amigo tem que vir aqui e segurar E por 5 segundos para te levantar.", (W // 2, H // 2 - 100),
+            self.texto("Um amigo tem que vir aqui e tocar em LEVANTAR (no PC: tecla E) para te levantar." if self.toque else
+                       "Um amigo tem que vir aqui e apertar E (5 segundos) para te levantar.", (W // 2, H // 2 - 100),
                        self.f_med2, (255, 230, 220), centro=True)
         else:
             self.texto("VOCÊ MORREU", (W // 2, H // 2 - 160), self.f_grande, (230, 160, 150), centro=True)
@@ -3617,7 +3618,11 @@ class Jogo:
             pygame.draw.circle(cam, (255, 220, 140, 150) if apertado else (20, 22, 28, 150), (bx, by), rb_)
             pygame.draw.circle(cam, (255, 230, 170, 200), (bx, by), rb_, 2)
         tela.blit(cam, (0, 0))
+        levantar_ = bool(getattr(self, "outros", None)) and self.amigo_caido_perto() is not None
         for tecla, txt, bx, by in self.BOTOES_TOQUE:
+            if tecla == "e" and levantar_:  # perto de amigo caido: o botao Pegar vira LEVANTAR, verde
+                pygame.draw.circle(tela, (60, 200, 90), (bx, by), self.raio_botao(by))
+                txt = "Levantar"
             self.texto(txt, (bx, by - 9), self.f_peq, (255, 245, 225), centro=True)
         if self.__dict__.get("escolher_arma"):
             self.desenhar_escolher_arma()
@@ -3959,7 +3964,8 @@ class Jogo:
 
     def texto_interacao(self, alvo):
         if alvo and alvo[0] == "levantar":
-            return f"[E] LEVANTAR {alvo[1].get('nick', 'amigo')} (5 segundos)"
+            return (f"Toque em LEVANTAR para levantar {alvo[1].get('nick', 'amigo')} (5 segundos)" if self.toque else
+                    f"[E] LEVANTAR {alvo[1].get('nick', 'amigo')} (5 segundos)")
         tipo, obj = alvo
         if tipo == "cao":
             return "[E] Fazer carinho no cachorro (ele vira seu amigo)"
