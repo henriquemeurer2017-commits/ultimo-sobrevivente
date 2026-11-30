@@ -192,8 +192,7 @@ class Jogo:
 
     @staticmethod
     def raio_botao(by):
-        k = 0.8 if Jogo.aparelho == "tablet" else 1.0  # no tablet a tela e grande: botao nao precisa ser enorme
-        return int((34 if by < 100 else 42) * k)
+        return 34 if by < 100 else 42
     aparelho = "pc"    # "celular", "tablet" ou "pc"
     console_ativo = False
     capitulo = 1       # 1 = o mundo normal; 2 = a DIMENSAO SOMBRIA (depois de zerar o 1)
@@ -3603,7 +3602,7 @@ class Jogo:
         """No celular a camera fica mais perto: tudo aparece maior."""
         if not self.toque or self.__dict__.get("luneta"):
             return 1.0
-        return 1.15 if self.aparelho == "tablet" else 1.45
+        return 1.45
 
     def tela_p_mundo(self, pos):
         """Posicao do dedo na tela (com zoom) -> posicao como se nao tivesse zoom."""
@@ -3615,11 +3614,6 @@ class Jogo:
         if self.__dict__.get("fontes_grandes"):
             return
         self.fontes_grandes = True
-        if self.aparelho == "tablet":  # tablet: letras so um pouco maiores
-            self.f_peq = pygame.font.SysFont("segoeui", 17)
-            self.f_med = pygame.font.SysFont("segoeui", 21, bold=True)
-            self.f_med2 = pygame.font.SysFont("segoeui", 20)
-            return
         self.f_peq = pygame.font.SysFont("segoeui", 19)
         self.f_med = pygame.font.SysFont("segoeui", 23, bold=True)
         self.f_med2 = pygame.font.SysFont("segoeui", 22)
