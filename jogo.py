@@ -182,7 +182,9 @@ class Jogo:
 
     @staticmethod
     def raio_botao(by):
-        return 34 if by < 100 else 42
+        k = 0.8 if Jogo.aparelho == "tablet" else 1.0  # no tablet a tela e grande: botao nao precisa ser enorme
+        return int((34 if by < 100 else 42) * k)
+    aparelho = "pc"    # "celular", "tablet" ou "pc"
     console_ativo = False
     capitulo = 1       # 1 = o mundo normal; 2 = a DIMENSAO SOMBRIA (depois de zerar o 1)
     no_elevado = None  # linha do trem elevado onde voce esta (la em cima)
@@ -195,7 +197,7 @@ class Jogo:
         pygame.init()
         pygame.display.set_caption("Último Sobrevivente")
         try:
-            pygame.display.set_icon(pygame.image.load(os.path.join(HERE, "icone.png")))
+            pygame.display.set_icon(pygame.image.load(os.path.join(PASTA_JOGO, "icone.png")))
         except Exception:
             pass
         flags = 0 if (TESTE or sys.platform == "emscripten") else (pygame.SCALED | pygame.FULLSCREEN)
@@ -212,6 +214,8 @@ class Jogo:
         if NAVEGADOR:  # no navegador nao tem a letra Impact
             self.f_morte = pygame.font.Font(None, 210)
             self.f_morte.set_bold(True)
+        Jogo.aparelho = aparelho()
+        print("NATIVO: aparelho", self.aparelho)
         if ANDROID:
             self.toque = True
             self.fontes_celular()
@@ -392,6 +396,8 @@ class Jogo:
             self.desenhar_mic()
             self.desenhar_convite()
             self.desenhar_avisos_dono()
+        if ANDROID:
+            self.desenhar_texto_teclado()
         pygame.display.flip()
 
     def iniciar_piloto(self):
@@ -437,6 +443,7 @@ class Jogo:
                     self.click = True
                     if ANDROID and self.estado in ("nome", "mundos", "amigos"):
                         pygame.key.start_text_input()
+                        self.t_teclado = time.time()
                 elif e.button == 3:
                     self.click_dir = True
             elif e.type == pygame.MOUSEWHEEL:
@@ -450,6 +457,28 @@ class Jogo:
             self.teclado_android()
         if NAVEGADOR:  # no site os dedos vem direto da pagina (o navegador so transforma toque em clique)
             self.ler_toques_da_pagina()
+
+    def desenhar_texto_teclado(self):
+        """O teclado tampa a caixa de escrever: mostra o texto la em cima enquanto ele esta aberto."""
+        try:
+            from android import get_keyboard_height  # pacote do app nativo
+            from android.runnable import Runnable  # noqa: F401
+            aberto = get_keyboard_height() > 80
+        except Exception:
+            aberto = time.time() - self.__dict__.get("t_teclado", 0) < 20
+        if not aberto:
+            return
+        txt = {"nome": self.__dict__.get("nick_txt"), "mundos": self.__dict__.get("nome_novo"),
+               "amigos": self.__dict__.get("amigo_txt")}.get(self.estado)
+        if self.estado == "jogo" and self.console_ativo:
+            txt = self.__dict__.get("console_txt")
+        if txt is None:
+            return
+        r = pygame.Rect(140, 8, W - 280, 76)
+        pygame.draw.rect(self.tela, (16, 14, 14), r, border_radius=12)
+        pygame.draw.rect(self.tela, (220, 170, 90), r, 3, border_radius=12)
+        self.texto((txt or "")[-40:] + "|", (W // 2, 16), self.f_grande, (255, 245, 230), centro=True)
+        self.texto("Enter = pronto", (W // 2, 58), self.f_peq, (220, 200, 170), centro=True)
 
     def teclado_android(self):
         """Abre e fecha o teclado do celular conforme a tela."""
@@ -1194,7 +1223,7 @@ class Jogo:
     def desenhar_mic(self):
         """Botao do microfone: aparece quando tem amigo no seu mundo. Clica liga, clica de novo desliga."""
         self.rect_mic = None
-        if ANDROID or self.estado != "jogo" or not self.grupo.ligado or not self.outros_aqui():
+        if ANDROID or PC_APP or self.estado != "jogo" or not self.grupo.ligado or not self.outros_aqui():
             return
         r = pygame.Rect(W - 92, 500, 64, 64)  # do lado direito, em cima da arma
         if self.toque:  # celular: do lado dos botoes grandes (sem ficar em cima deles)
@@ -3548,7 +3577,9 @@ class Jogo:
 
     def zoom(self):
         """No celular a camera fica mais perto: tudo aparece maior."""
-        return 1.45 if self.toque and not self.__dict__.get("luneta") else 1.0
+        if not self.toque or self.__dict__.get("luneta"):
+            return 1.0
+        return 1.15 if self.aparelho == "tablet" else 1.45
 
     def tela_p_mundo(self, pos):
         """Posicao do dedo na tela (com zoom) -> posicao como se nao tivesse zoom."""
@@ -3560,6 +3591,11 @@ class Jogo:
         if self.__dict__.get("fontes_grandes"):
             return
         self.fontes_grandes = True
+        if self.aparelho == "tablet":  # tablet: letras so um pouco maiores
+            self.f_peq = pygame.font.SysFont("segoeui", 17)
+            self.f_med = pygame.font.SysFont("segoeui", 21, bold=True)
+            self.f_med2 = pygame.font.SysFont("segoeui", 20)
+            return
         self.f_peq = pygame.font.SysFont("segoeui", 19)
         self.f_med = pygame.font.SysFont("segoeui", 23, bold=True)
         self.f_med2 = pygame.font.SysFont("segoeui", 22)

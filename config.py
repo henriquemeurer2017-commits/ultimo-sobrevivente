@@ -1,11 +1,30 @@
 """Constantes, itens, armas e tabelas de saque do Ultimo Sobrevivente."""
 import os
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ANDROID = "ANDROID_ARGUMENT" in os.environ  # app nativo
 if ANDROID:  # os saves ficam FORA da pasta do jogo, que e trocada a cada atualizacao do app
     HERE = os.path.join(os.environ.get("ANDROID_PRIVATE", HERE), "dados")
     os.makedirs(HERE, exist_ok=True)
+PC_APP = bool(getattr(sys, "frozen", False))  # programa do Windows (.exe)
+PASTA_JOGO = os.path.dirname(os.path.abspath(__file__))  # onde estao as imagens do jogo
+if PC_APP:  # os saves ficam na pasta do usuario (o .exe pode ser trocado sem perder nada)
+    HERE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "UltimoSobrevivente")
+    os.makedirs(HERE, exist_ok=True)
+
+
+def aparelho():
+    """"celular", "tablet" ou "pc". No Android, 600 ou mais no lado menor da tela = tablet (regra do proprio Android)."""
+    if not ANDROID:
+        return "pc"
+    try:
+        from jnius import autoclass
+        c = autoclass("org.kivy.android.PythonActivity").mActivity.getResources().getConfiguration()
+        return "tablet" if c.smallestScreenWidthDp >= 600 else "celular"
+    except Exception as e:
+        print("aparelho:", e)
+        return "celular"
 SAVE_FILE = os.path.join(HERE, "save.json")
 RECORDE_FILE = os.path.join(HERE, "recorde.json")
 ERRO_FILE = os.path.join(HERE, "erro.txt")

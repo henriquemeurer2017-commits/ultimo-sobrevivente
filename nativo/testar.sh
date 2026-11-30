@@ -3,8 +3,8 @@
 mkdir -p fotos
 P=io.github.ultimosobrevivente.nativo
 foto() { adb exec-out screencap -p > "fotos/$1.png"; }
-X() { echo $((303 + $1 * 3 / 2)); }
-Y() { echo $(($1 * 3 / 2)); }
+X() { echo $((OX + $1 * ESC / 2)); }  # ESC = escala x 2
+Y() { echo $((OY + $1 * ESC / 2)); }
 toque() { adb shell input tap $(X $1) $(Y $2); }
 abrir() { adb shell am start -W -n $P/org.kivy.android.PythonActivity; }
 adb shell svc wifi disable; adb shell svc data disable; adb shell cmd connectivity airplane-mode enable
@@ -32,6 +32,7 @@ abrir; sleep 25; foto 9_abriu_de_novo
 toque 640 315; sleep 4; foto 10_mundo_continua
 adb logcat -d > fotos/logcat.txt
 grep -E "NATIVO|Error|Traceback|FATAL| File " fotos/logcat.txt | grep -i "python\|AndroidRuntime" | tail -n 90
+grep -q "NATIVO: aparelho $ESPERADO" fotos/logcat.txt || { echo "APARELHO ERRADO"; exit 1; }
 grep -q "NATIVO: ERRO" fotos/logcat.txt && { echo "O JOGO DEU ERRO"; exit 1; }
 grep -q "mundos/mundo_1.json\|save.json" fotos/saves.txt || { echo "NAO SALVOU"; exit 1; }
 echo "TESTE COMPLETO"

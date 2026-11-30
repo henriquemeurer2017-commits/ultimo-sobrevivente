@@ -277,4 +277,4 @@ class _Canal:
             ws.close()
 
 
-Grupo = GrupoNativo if ANDROID else GrupoSite
+Grupo = GrupoNativo if ANDROID or getattr(sys, "frozen", False) else GrupoSite

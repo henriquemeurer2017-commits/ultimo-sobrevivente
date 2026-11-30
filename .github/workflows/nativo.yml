@@ -55,6 +55,17 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {nome: celular, perfil: pixel_6, ox: 303, oy: 0, esc: 3}
+          - {nome: tablet, perfil: pixel_c, ox: 0, oy: 180, esc: 4}
+    env:
+      OX: ${{ matrix.ox }}
+      OY: ${{ matrix.oy }}
+      ESC: ${{ matrix.esc }}
+      ESPERADO: ${{ matrix.nome }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -71,12 +82,38 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
-          profile: pixel_6
+          profile: ${{ matrix.perfil }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: bash nativo/testar.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: fotos
+          name: fotos-${{ matrix.nome }}
           path: fotos
+  pc:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pygame==2.6.1 "numpy<2.4" certifi websocket-client pyinstaller
+      - name: jogar junto (sala sorteada)
+        run: python nativo/teste_grupo.py
+      - name: monta o exe
+        run: pyinstaller --noconfirm --onefile --windowed --name UltimoSobrevivente --icon icone.ico --add-data "icone.png;." --paths . --hidden-import websocket --hidden-import certifi nativo/pc.py
+      - name: joga no exe
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/UltimoSobrevivente.exe -ArgumentList "--teste-nuvem" -PassThru
+          if (-not $p.WaitForExit(600000)) { throw "demorou demais" }
+          Get-ChildItem "$env:LOCALAPPDATA/UltimoSobrevivente" -Recurse | Select-Object FullName
+          Get-Content "$env:LOCALAPPDATA/UltimoSobrevivente/teste_ok.txt"
+          if ($p.ExitCode -ne 0) { throw "saiu com erro $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-pc
+          path: dist/*.exe
