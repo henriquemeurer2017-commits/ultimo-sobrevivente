@@ -33,22 +33,60 @@ if os.path.exists(pagina):
     html = html.replace("ume_block : 1,", "ume_block : 0,")
     # o jogo comecava com metade do tamanho (gui_divider 2) e as vezes ficava pequeno e achatado
     html = html.replace("gui_divider : 2,", "gui_divider : 1,")
+    html = html.replace("#7f7f7f", "#000000")  # o que sobra da tela fica preto (era cinza)
+    # uma regra so de tamanho da pagina (eram duas, e uma desmanchava a outra)
+    html = html.replace('<meta name="viewport" content="height=device-height, initial-scale=1.0">', "")
+    html = html.replace('content="width=device-width, initial-scale=1.0"',
+                        'content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover"')
     ajuste = """
 <script>
 // sempre encher a tela: refaz a conta do tamanho quando a janela muda, ao entrar em tela cheia
 // e algumas vezes logo depois que a pagina abre (antes do jogo saber o tamanho certo)
+// O jogo fica sempre do maior tamanho que cabe (16:9). Com o TECLADO do celular aberto a janela encolhe: nessa hora
+// ele NAO encolhe junto (antes ficava pela metade).
+let __larg = 0, __alt = 0;
+function tamanhoJanela() {
+    const w = Math.round(window.innerWidth), h = Math.round(window.innerHeight);
+    const e = document.activeElement;
+    const digitando = e && (e.tagName === "INPUT" || e.tagName === "TEXTAREA");
+    if (digitando && w === __larg && h < __alt) return [__larg, __alt];
+    __larg = w; __alt = h;
+    return [w, h];
+}
+function margens() {   // o recorte da camera do celular: os botoes nao ficam embaixo dele
+    let d = document.getElementById("__margens");
+    if (!d) {
+        d = document.createElement("div"); d.id = "__margens";
+        d.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)";
+        document.body.appendChild(d);
+    }
+    const c = getComputedStyle(d);
+    return [parseFloat(c.paddingLeft) || 0, parseFloat(c.paddingRight) || 0];
+}
 function ajustarTela() {
     try {
         if (window.config) window.config.gui_divider = 1;
         const c = document.getElementById("canvas");
-        if (c && c.width && c.height && Math.abs(c.width / c.height - 1280 / 720) > 0.01) { c.width = 1280; c.height = 720; }
-        if (window.window_resize) window.window_resize();
+        if (!c || !c.width || !c.height) return;
+        if (Math.abs(c.width / c.height - 1280 / 720) > 0.01) { c.width = 1280; c.height = 720; }
+        const t = tamanhoJanela(), m = margens();
+        const W = t[0] - m[0] - m[1], k = Math.min(W / 1280, t[1] / 720);
+        let w = Math.floor(1280 * k), h = Math.floor(720 * k);
+        if (window.celular && W > t[1]) {   // celular/tablet deitado: estica um pouquinho para encher a tela
+            w = Math.min(Math.floor(W), Math.floor(w * 1.25));
+            h = Math.min(Math.floor(t[1]), Math.floor(h * 1.12));
+        }
+        const por = {position: "fixed", right: "auto", bottom: "auto", margin: "0", width: w + "px", height: h + "px",
+                     left: Math.floor(m[0] + (W - w) / 2) + "px", top: Math.floor((t[1] - h) / 2) + "px"};
+        for (const n in por) if (c.style[n] !== por[n]) c.style[n] = por[n];
+        if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
     } catch (e) {}
 }
-window.addEventListener("resize", () => setTimeout(ajustarTela, 150));
-document.addEventListener("fullscreenchange", () => setTimeout(ajustarTela, 150));
-let __ajustes = 0;
-const __timerAjuste = setInterval(() => { ajustarTela(); if (++__ajustes > 30) clearInterval(__timerAjuste); }, 1000);
+["resize", "orientationchange", "pageshow", "focus"].forEach(n => window.addEventListener(n, () => {
+    ajustarTela(); [60, 300, 800].forEach(ms => setTimeout(ajustarTela, ms)); }));
+document.addEventListener("fullscreenchange", () => [0, 150, 500, 1200].forEach(ms => setTimeout(ajustarTela, ms)));
+if (window.visualViewport) window.visualViewport.addEventListener("resize", ajustarTela);
+setInterval(ajustarTela, 300);   // confere SEMPRE (antes parava depois de 30 segundos)
 </script>
 </body>"""
     if "function ajustarTela" not in html:
@@ -114,6 +152,20 @@ document.addEventListener("keydown", telaCheia, {once: true});
 </body>"""
     if "function telaCheia" not in html:
         html = html.replace("</body>", extra, 1)
+    # --ah = 1% da altura que aparece DE VERDADE (no Safari, "vh" conta tambem a parte atras da barra de endereco)
+    altura = """<script>
+(function () {
+    function f() { const h = Math.min(window.innerHeight, (window.visualViewport && !document.activeElement.matches("input,textarea")
+        && window.visualViewport.height) || window.innerHeight);
+        document.documentElement.style.setProperty("--ah", (h / 100) + "px"); }
+    function g() { try { f(); } catch (e) { document.documentElement.style.setProperty("--ah", (innerHeight / 100) + "px"); } }
+    g(); ["resize", "orientationchange", "pageshow", "load"].forEach(n => addEventListener(n, g)); setInterval(g, 300);
+    if (window.visualViewport) visualViewport.addEventListener("resize", g);
+})();
+</script>
+</head>"""
+    if "--ah" not in html:
+        html = html.replace("</head>", altura, 1)
     # tela de carregamento com cara de jogo de zumbi (some quando o jogo aparece)
     carga = """
 <div id="telacarga">
@@ -128,27 +180,27 @@ document.addEventListener("keydown", telaCheia, {once: true});
   <div class="tc-dica" id="tc-dica"></div>
 </div>
 <style>
-#telacarga { position: fixed; inset: 0; z-index: 9999999; background: radial-gradient(circle at 50% 40%, #2a0d0d 0%, #0b0606 60%, #000 100%);
+#telacarga { position: fixed; inset: 0; box-sizing: border-box; padding: max(6px, env(safe-area-inset-top)) 8px max(6px, env(safe-area-inset-bottom)); z-index: 9999999; background: radial-gradient(circle at 50% 40%, #2a0d0d 0%, #0b0606 60%, #000 100%);
   display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: Arial, sans-serif; color: #e8d8c8;
   overflow: hidden; }
 .tc-sangue { position: absolute; top: 0; left: 0; right: 0; height: 90px; background:
   repeating-linear-gradient(90deg, #6a0000 0 18px, transparent 18px 46px); opacity: .55;
   -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent); animation: pinga 4s ease-in-out infinite alternate; }
 @keyframes pinga { from { height: 60px } to { height: 120px } }
-.tc-zumbi { width: 150px; height: 150px; image-rendering: pixelated; filter: drop-shadow(0 0 22px #a00);
+.tc-zumbi { width: min(150px, calc(var(--ah, 1vh) * 22)); height: min(150px, calc(var(--ah, 1vh) * 22)); flex: none; image-rendering: pixelated; filter: drop-shadow(0 0 22px #a00);
   animation: balanca 1.6s ease-in-out infinite; }
 @keyframes balanca { 0%,100% { transform: rotate(-6deg) translateY(0) } 50% { transform: rotate(6deg) translateY(-8px) } }
-.tc-titulo { font-size: min(64px, 10vw); text-align: center; font-weight: 900; color: #e3271b; letter-spacing: 3px; margin-top: 14px;
+.tc-titulo { font-size: min(64px, 7vw, calc(var(--ah, 1vh) * 12)); line-height: 1.1; white-space: nowrap; text-align: center; font-weight: 900; color: #e3271b; letter-spacing: .04em; margin-top: min(14px, calc(var(--ah, 1vh) * 2));
   text-shadow: 4px 5px 0 #300, 0 0 26px #ff1a1a88; animation: treme 3s infinite; }
 @keyframes treme { 0%,92%,100% { transform: translate(0,0) } 94% { transform: translate(-3px,2px) } 96% { transform: translate(3px,-2px) } }
-.tc-sub { font-size: 18px; color: #b9a99a; margin-bottom: 26px; }
-.tc-barra { width: min(520px, 80vw); height: 18px; border: 2px solid #7a1a14; border-radius: 10px; background: #1a0a0a; overflow: hidden; }
+.tc-sub { font-size: min(18px, calc(var(--ah, 1vh) * 4.4), 4.6vw); color: #b9a99a; margin-bottom: min(26px, calc(var(--ah, 1vh) * 3)); }
+.tc-barra { width: min(520px, 80vw); height: min(18px, calc(var(--ah, 1vh) * 4.5)); flex: none; border: 2px solid #7a1a14; border-radius: 10px; background: #1a0a0a; overflow: hidden; }
 .tc-enche { height: 100%; width: 0%; background: linear-gradient(90deg, #7a0d08, #e3271b); box-shadow: 0 0 14px #e3271b;
   animation: enche 32s cubic-bezier(.2,.7,.4,1) forwards; }
 @keyframes enche { to { width: 96% } }
-.tc-txt { margin-top: 12px; font-size: 18px; font-weight: bold; }
-.tc-aviso { margin-top: 10px; font-size: 14px; color: #a89888; text-align: center; line-height: 1.5; }
-.tc-dica { margin-top: 26px; font-size: 16px; color: #f0c070; text-align: center; max-width: 80vw; min-height: 22px; }
+.tc-txt { margin-top: min(12px, calc(var(--ah, 1vh) * 2)); font-size: min(18px, calc(var(--ah, 1vh) * 4.6), 5vw); font-weight: bold; }
+.tc-aviso { margin-top: min(10px, calc(var(--ah, 1vh) * 1.6)); padding: 0 12px; font-size: min(14px, calc(var(--ah, 1vh) * 3.7), 3.6vw); color: #a89888; text-align: center; line-height: 1.35; }
+.tc-dica { margin-top: min(26px, calc(var(--ah, 1vh) * 3)); font-size: min(16px, calc(var(--ah, 1vh) * 4.2), 4.4vw); color: #f0c070; text-align: center; max-width: 80vw; min-height: 22px; }
 </style>
 <script>
 (function () {
@@ -550,6 +602,45 @@ window.supaPegar = function (id) {
         html = html.replace("</body>", servidor, 1)
     if "window.baixarMundo" not in html:
         html = html.replace("</body>", baixar, 1)
+    iphone = """
+<div id="iphone"><div class="ip-caixa">
+  <div class="ip-t">Jogue em TELA CHEIA no iPhone</div>
+  <div class="ip-s">No Safari, o endereço e as abas tampam parte do jogo. Faça isto <b>antes de colocar seu nome</b>:</div>
+  <div class="ip-p"><b>1.</b> Toque em <b>Compartilhar</b> (quadrado com a seta &#8593;)</div>
+  <div class="ip-p"><b>2.</b> Toque em <b>Adicionar à Tela de Início</b></div>
+  <div class="ip-p"><b>3.</b> Abra o jogo pelo <b>ícone novo</b></div>
+  <div class="ip-s">O ícone guarda nome e mundos separados do Safari.</div>
+  <button id="ip-nao">Jogar no Safari mesmo</button>
+</div></div>
+<style>
+#iphone { display: none; position: fixed; inset: 0; z-index: 99999998; background: #000000e8; align-items: center;
+  justify-content: center; font-family: Arial, sans-serif; color: #f0e4d8; padding: 4px; box-sizing: border-box; }
+body.aviso-iphone #instalar { display: none !important; }
+.ip-caixa { background: #1a1414; border: 2px solid #c8963c; border-radius: 14px; padding: min(16px, calc(var(--ah, 1vh) * 3)) 18px; max-width: 620px;
+  max-height: calc(var(--ah, 1vh) * 98); overflow: auto; box-sizing: border-box; text-align: center; }
+.ip-t { font-size: min(24px, calc(var(--ah, 1vh) * 8)); font-weight: 900; color: #ffcf70; }
+.ip-s { font-size: min(14px, calc(var(--ah, 1vh) * 5.4)); color: #c8b8a8; margin: min(6px, calc(var(--ah, 1vh) * 1.5)) 0; }
+.ip-p { font-size: min(18px, calc(var(--ah, 1vh) * 6.6)); margin: min(7px, calc(var(--ah, 1vh) * 1.2)) 0; text-align: left; }
+#ip-nao { border: 0; border-radius: 9px; padding: min(10px, calc(var(--ah, 1vh) * 2.2)) 18px; background: #4a3a34; color: #f0e4d8;
+  font: bold min(15px, calc(var(--ah, 1vh) * 5.6)) Arial; }
+</style>
+<script>
+(function () {
+    const ios = /iphone|ipod/i.test(navigator.userAgent);
+    let temNome = false;
+    try { temNome = !!JSON.parse(localStorage.getItem("ultimo_recorde") || "{}").nick; } catch (e) {}
+    // quem ja tem nome no Safari nao ve: o icone comeca do zero e a pessoa perderia o nome
+    if (!ios || navigator.standalone || temNome) return;
+    const c = document.getElementById("iphone");
+    c.style.display = "flex";
+    document.body.classList.add("aviso-iphone");
+    ["touchstart", "touchend", "pointerdown", "mousedown"].forEach(n => c.addEventListener(n, e => e.stopPropagation()));
+    document.getElementById("ip-nao").onclick = e => { e.stopPropagation(); c.style.display = "none"; };
+})();
+</script>
+</body>"""
+    if 'id="iphone"' not in html:
+        html = html.replace("</body>", iphone, 1)
     if 'id="instalar"' not in html:
         html = html.replace("</body>", instalar, 1)
     with open(pagina, "w", encoding="utf-8") as f:
