@@ -4,8 +4,8 @@ package.name = nativo
 package.domain = io.github.ultimosobrevivente
 source.dir = app
 source.include_exts = py,png
-version = 1.3
-android.numeric_version = 1024400
+version = 1.4
+android.numeric_version = 1024500
 requirements = python3==3.10.12,hostpython3==3.10.12,pygame,numpy,openssl,certifi,websocket-client
 icon.filename = %(source.dir)s/icone.png
 orientation = landscape
