@@ -183,6 +183,7 @@ class Jogo:
     @staticmethod
     def raio_botao(by):
         return 34 if by < 100 else 42
+    console_ativo = False
     capitulo = 1       # 1 = o mundo normal; 2 = a DIMENSAO SOMBRIA (depois de zerar o 1)
     no_elevado = None  # linha do trem elevado onde voce esta (la em cima)
     no_trem = None     # dentro do trem elevado: distancia ate a frente do trem

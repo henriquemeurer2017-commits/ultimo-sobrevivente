@@ -32,8 +32,9 @@ try:
     def _conta(self):
         _passo(self)
         _n[0] += 1
-        if _n[0] in (1, 60) or _n[0] % 300 == 0:
-            print("NATIVO: quadro", _n[0], self.estado, round(self.relogio.get_fps(), 1), "fps")
+        if _n[0] in (1, 60) or _n[0] % 60 == 0:
+            print("NATIVO: quadro", _n[0], self.estado, round(self.relogio.get_fps(), 1), "fps",
+                  (round(self.p.x), round(self.p.y)) if self.__dict__.get("p") else "")
 
     jogo.Jogo.passo = _conta
     jogo.main()
