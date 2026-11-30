@@ -33,22 +33,44 @@ if os.path.exists(pagina):
     html = html.replace("ume_block : 1,", "ume_block : 0,")
     # o jogo comecava com metade do tamanho (gui_divider 2) e as vezes ficava pequeno e achatado
     html = html.replace("gui_divider : 2,", "gui_divider : 1,")
+    # uma regra so de tamanho da pagina (eram duas, e uma desmanchava a outra)
+    html = html.replace('<meta name="viewport" content="height=device-height, initial-scale=1.0">', "")
+    html = html.replace('content="width=device-width, initial-scale=1.0"',
+                        'content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover"')
     ajuste = """
 <script>
 // sempre encher a tela: refaz a conta do tamanho quando a janela muda, ao entrar em tela cheia
 // e algumas vezes logo depois que a pagina abre (antes do jogo saber o tamanho certo)
+// O jogo fica sempre do maior tamanho que cabe (16:9). Com o TECLADO do celular aberto a janela encolhe: nessa hora
+// ele NAO encolhe junto (antes ficava pela metade).
+let __larg = 0, __alt = 0;
+function tamanhoJanela() {
+    const w = Math.round(window.innerWidth), h = Math.round(window.innerHeight);
+    const e = document.activeElement;
+    const digitando = e && (e.tagName === "INPUT" || e.tagName === "TEXTAREA");
+    if (digitando && w === __larg && h < __alt) return [__larg, __alt];
+    __larg = w; __alt = h;
+    return [w, h];
+}
 function ajustarTela() {
     try {
         if (window.config) window.config.gui_divider = 1;
         const c = document.getElementById("canvas");
-        if (c && c.width && c.height && Math.abs(c.width / c.height - 1280 / 720) > 0.01) { c.width = 1280; c.height = 720; }
-        if (window.window_resize) window.window_resize();
+        if (!c || !c.width || !c.height) return;
+        if (Math.abs(c.width / c.height - 1280 / 720) > 0.01) { c.width = 1280; c.height = 720; }
+        const t = tamanhoJanela(), k = Math.min(t[0] / 1280, t[1] / 720);
+        const w = Math.floor(1280 * k), h = Math.floor(720 * k);
+        const por = {position: "fixed", right: "auto", bottom: "auto", margin: "0", width: w + "px", height: h + "px",
+                     left: Math.floor((t[0] - w) / 2) + "px", top: Math.floor((t[1] - h) / 2) + "px"};
+        for (const n in por) if (c.style[n] !== por[n]) c.style[n] = por[n];
+        if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
     } catch (e) {}
 }
-window.addEventListener("resize", () => setTimeout(ajustarTela, 150));
-document.addEventListener("fullscreenchange", () => setTimeout(ajustarTela, 150));
-let __ajustes = 0;
-const __timerAjuste = setInterval(() => { ajustarTela(); if (++__ajustes > 30) clearInterval(__timerAjuste); }, 1000);
+["resize", "orientationchange", "pageshow", "focus"].forEach(n => window.addEventListener(n, () => {
+    ajustarTela(); [60, 300, 800].forEach(ms => setTimeout(ajustarTela, ms)); }));
+document.addEventListener("fullscreenchange", () => [0, 150, 500, 1200].forEach(ms => setTimeout(ajustarTela, ms)));
+if (window.visualViewport) window.visualViewport.addEventListener("resize", ajustarTela);
+setInterval(ajustarTela, 300);   // confere SEMPRE (antes parava depois de 30 segundos)
 </script>
 </body>"""
     if "function ajustarTela" not in html:
@@ -128,27 +150,27 @@ document.addEventListener("keydown", telaCheia, {once: true});
   <div class="tc-dica" id="tc-dica"></div>
 </div>
 <style>
-#telacarga { position: fixed; inset: 0; z-index: 9999999; background: radial-gradient(circle at 50% 40%, #2a0d0d 0%, #0b0606 60%, #000 100%);
+#telacarga { position: fixed; inset: 0; box-sizing: border-box; padding: max(6px, env(safe-area-inset-top)) 8px max(6px, env(safe-area-inset-bottom)); z-index: 9999999; background: radial-gradient(circle at 50% 40%, #2a0d0d 0%, #0b0606 60%, #000 100%);
   display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: Arial, sans-serif; color: #e8d8c8;
   overflow: hidden; }
 .tc-sangue { position: absolute; top: 0; left: 0; right: 0; height: 90px; background:
   repeating-linear-gradient(90deg, #6a0000 0 18px, transparent 18px 46px); opacity: .55;
   -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent); animation: pinga 4s ease-in-out infinite alternate; }
 @keyframes pinga { from { height: 60px } to { height: 120px } }
-.tc-zumbi { width: 150px; height: 150px; image-rendering: pixelated; filter: drop-shadow(0 0 22px #a00);
+.tc-zumbi { width: min(150px, 22vh); height: min(150px, 22vh); flex: none; image-rendering: pixelated; filter: drop-shadow(0 0 22px #a00);
   animation: balanca 1.6s ease-in-out infinite; }
 @keyframes balanca { 0%,100% { transform: rotate(-6deg) translateY(0) } 50% { transform: rotate(6deg) translateY(-8px) } }
-.tc-titulo { font-size: min(64px, 10vw); text-align: center; font-weight: 900; color: #e3271b; letter-spacing: 3px; margin-top: 14px;
+.tc-titulo { font-size: min(64px, 7vw, 12vh); line-height: 1.1; white-space: nowrap; text-align: center; font-weight: 900; color: #e3271b; letter-spacing: .04em; margin-top: min(14px, 2vh);
   text-shadow: 4px 5px 0 #300, 0 0 26px #ff1a1a88; animation: treme 3s infinite; }
 @keyframes treme { 0%,92%,100% { transform: translate(0,0) } 94% { transform: translate(-3px,2px) } 96% { transform: translate(3px,-2px) } }
-.tc-sub { font-size: 18px; color: #b9a99a; margin-bottom: 26px; }
-.tc-barra { width: min(520px, 80vw); height: 18px; border: 2px solid #7a1a14; border-radius: 10px; background: #1a0a0a; overflow: hidden; }
+.tc-sub { font-size: min(18px, 4.4vh, 4.6vw); color: #b9a99a; margin-bottom: min(26px, 3vh); }
+.tc-barra { width: min(520px, 80vw); height: min(18px, 4.5vh); flex: none; border: 2px solid #7a1a14; border-radius: 10px; background: #1a0a0a; overflow: hidden; }
 .tc-enche { height: 100%; width: 0%; background: linear-gradient(90deg, #7a0d08, #e3271b); box-shadow: 0 0 14px #e3271b;
   animation: enche 32s cubic-bezier(.2,.7,.4,1) forwards; }
 @keyframes enche { to { width: 96% } }
-.tc-txt { margin-top: 12px; font-size: 18px; font-weight: bold; }
-.tc-aviso { margin-top: 10px; font-size: 14px; color: #a89888; text-align: center; line-height: 1.5; }
-.tc-dica { margin-top: 26px; font-size: 16px; color: #f0c070; text-align: center; max-width: 80vw; min-height: 22px; }
+.tc-txt { margin-top: min(12px, 2vh); font-size: min(18px, 4.6vh, 5vw); font-weight: bold; }
+.tc-aviso { margin-top: min(10px, 1.6vh); padding: 0 12px; font-size: min(14px, 3.7vh, 3.6vw); color: #a89888; text-align: center; line-height: 1.35; }
+.tc-dica { margin-top: min(26px, 3vh); font-size: min(16px, 4.2vh, 4.4vw); color: #f0c070; text-align: center; max-width: 80vw; min-height: 22px; }
 </style>
 <script>
 (function () {
