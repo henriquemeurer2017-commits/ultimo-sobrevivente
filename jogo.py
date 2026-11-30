@@ -168,6 +168,14 @@ class PessoaRede:
         self.caido = bool(o.get("caido"))
 
 
+def celular_ou_tablet(agente="", toques=0):
+    """No site: que aparelho e este? Notebook com tela de toque conta como COMPUTADOR."""
+    a = str(agente).lower()
+    if any(k in a for k in ("android", "iphone", "ipad", "ipod")):
+        return True
+    return "macintosh" in a and toques > 1  # o iPad se apresenta como Mac, mas Mac nao tem tela de toque
+
+
 class Jogo:
     intro_cap2 = None  # tempo da cena da queda do helicoptero no comeco do capitulo 2 (None = sem cena)
     toque = False      # jogando no celular/tablet (liga sozinho no primeiro toque na tela)
@@ -180,6 +188,7 @@ class Jogo:
         ("l", "Luz", 816, 42), ("b", "Constr.", 890, 42), ("esc", "Pausa", 964, 42),
     ]
     JOY_R = 95  # tamanho do joystick
+    BOTAO_TIRO = (1030, 488, 58)  # botao ATIRAR (celular e tablet): x, y, raio
 
     @staticmethod
     def raio_botao(by):
@@ -198,6 +207,15 @@ class Jogo:
             pygame.display.set_icon(pygame.image.load(os.path.join(HERE, "icone.png")))
         except Exception:
             pass
+        if "ANDROID_ARGUMENT" in os.environ:
+            Jogo.tem_botao_mira = True  # app nativo
+        elif NAVEGADOR:
+            try:
+                import platform
+                nav = platform.window.navigator
+                Jogo.tem_botao_mira = celular_ou_tablet(nav.userAgent, int(nav.maxTouchPoints or 0))
+            except Exception:
+                Jogo.tem_botao_mira = False
         flags = 0 if (TESTE or sys.platform == "emscripten") else (pygame.SCALED | pygame.FULLSCREEN)
         self.tela = pygame.display.set_mode((W, H), flags)
         self.relogio = pygame.time.Clock()
@@ -492,6 +510,10 @@ class Jogo:
         if x > W - 330 and y > H - 160:  # tocar no quadro da arma (embaixo, na direita) abre a janela de armas
             dedos[fid] = dict(papel="botao", x=x, y=y)
             self.escolher_arma = True
+            return
+        tx_, ty_, tr_ = self.BOTAO_TIRO
+        if self.tem_botao_mira and (x - tx_) ** 2 + (y - ty_) ** 2 < (tr_ + 5) ** 2:
+            dedos[fid] = dict(papel="tiro", x0=x, y0=y, x=x, y=y)
             return
         for tecla, _txt, bx, by in self.botoes_toque():
             if (x - bx) ** 2 + (y - by) ** 2 < (self.raio_botao(by) + 4) ** 2:
@@ -1175,7 +1197,7 @@ class Jogo:
             return
         r = pygame.Rect(W - 92, 500, 64, 64)  # do lado direito, em cima da arma
         if self.toque:  # celular: do lado dos botoes grandes (sem ficar em cima deles)
-            r = pygame.Rect(1004, 462, 72, 72)
+            r = pygame.Rect(884, 462, 72, 72)
         self.rect_mic = r
         est = self.grupo.estado_mic()
         ligado = est == "ligado"
@@ -3541,7 +3563,7 @@ class Jogo:
         self.f_med = pygame.font.SysFont("segoeui", 23, bold=True)
         self.f_med2 = pygame.font.SysFont("segoeui", 22)
 
-    tem_botao_mira = sys.platform != "win32"  # no programa do computador a mira e o botao direito do mouse
+    tem_botao_mira = False  # botoes ATIRAR e Mira: SO no celular e no tablet (no computador e o mouse)
 
     def botoes_toque(self):
         return [b for b in self.BOTOES_TOQUE if b[0] != "mira" or self.tem_botao_mira]
@@ -3555,6 +3577,23 @@ class Jogo:
             self.msg("Mira LIGADA: ela funciona quando você pegar uma arma de tiro.", (255, 220, 140))
         else:
             self.msg("Mira LIGADA: agora, quando você atirar, atira mirando.", (160, 255, 170))
+
+    def alvo_do_tiro(self, dedo):
+        """Botao ATIRAR: arrastou o dedo = atira para aquele lado. So segurou = atira no zumbi mais perto que da para ver
+        (sem zumbi, atira para onde o boneco esta olhando). Devolve o ponto na tela."""
+        p = self.p
+        dx, dy = dedo["x"] - dedo["x0"], dedo["y"] - dedo["y0"]
+        if math.hypot(dx, dy) > 18:
+            dedo["ang"] = math.atan2(dy, dx)
+        if "ang" in dedo:
+            x, y = p.x + math.cos(dedo["ang"]) * 260, p.y + math.sin(dedo["ang"]) * 260
+        else:
+            longe = min(self.arma_atual()["alcance"] + 30, 520)
+            perto = sorted((z for z in self.zumbis if math.hypot(z.x - p.x, z.y - p.y) < longe),
+                           key=lambda z: math.hypot(z.x - p.x, z.y - p.y))[:6]
+            z = next((z for z in perto if self.telhado_b or self.mundo.linha_livre(p.x, p.y, z.x, z.y)), None)
+            x, y = (z.x, z.y) if z else (p.x + math.cos(p.ang) * 260, p.y + math.sin(p.ang) * 260)
+        return (x - self.cam[0] + W / 2, y - self.cam[1] + H / 2)
 
     def entrada_toque(self):
         dedos = self.__dict__.setdefault("dedos", {})
@@ -3572,7 +3611,15 @@ class Jogo:
                 mv = (dx / math.hypot(dx, dy), dy / math.hypot(dx, dy))
                 corre = d >= R * 0.95
         mira = next((d for d in dedos.values() if d["papel"] == "mira"), None)
-        if mira:
+        botao_ = next((d for d in dedos.values() if d["papel"] == "tiro"), None) if not mira else None
+        if botao_:
+            tiro = True
+            mira = botao_
+            if mv != (0.0, 0.0) and "ang" not in botao_ and not self.zumbis:
+                self.p.ang = math.atan2(mv[1], mv[0])
+            pos = self.alvo_do_tiro(botao_)
+            self.mouse_toque = pos
+        elif mira:
             pos = self.tela_p_mundo((mira["x"], mira["y"]))
             tiro = True
             self.mouse_toque = pos
@@ -3640,7 +3687,18 @@ class Jogo:
             pygame.draw.circle(cam, (50, 170, 80, 220) if ligada_ else (255, 220, 140, 150) if apertado else
                                (20, 22, 28, 150), (bx, by), rb_)
             pygame.draw.circle(cam, (255, 230, 170, 200), (bx, by), rb_, 2)
+        tx_, ty_, tr_ = self.BOTAO_TIRO
+        dt_ = next((d for d in dedos.values() if d["papel"] == "tiro"), None)
+        if self.tem_botao_mira:
+            pygame.draw.circle(cam, (255, 110, 60, 230) if dt_ else (190, 40, 34, 190), (tx_, ty_), tr_)
+            pygame.draw.circle(cam, (255, 225, 190, 230), (tx_, ty_), tr_, 3)
+            if dt_ and "ang" in dt_:  # bolinha mostra para que lado esta atirando
+                pygame.draw.circle(cam, (255, 245, 220, 240), (int(tx_ + math.cos(dt_["ang"]) * 36),
+                                                               int(ty_ + math.sin(dt_["ang"]) * 36)), 14)
         tela.blit(cam, (0, 0))
+        if self.tem_botao_mira:
+            self.texto("ATIRAR" if not ARMAS[ARMA_IDX[self.arma]]["melee"] else "BATER", (tx_, ty_ - 12), self.f_med,
+                       (255, 250, 240), centro=True)
         levantar_ = bool(getattr(self, "outros", None)) and self.amigo_caido_perto() is not None
         for tecla, txt, bx, by in self.botoes_toque():
             if tecla == "e" and levantar_:  # perto de amigo caido: o botao Pegar vira LEVANTAR, verde
@@ -6743,6 +6801,8 @@ class Jogo:
         dedo = next((d for d in self.__dict__.get("dedos", {}).values() if d["papel"] == "mira"), None)
         if self.toque and dedo:  # celular/tablet: a luneta fica no dedo que atira, nao no do joystick
             mx, my = int(dedo["x"]), int(dedo["y"])
+        elif self.toque and self.__dict__.get("mouse_toque"):  # botao ATIRAR: a luneta fica onde o tiro vai
+            mx, my = (int(clamp(v, 0, m_)) for v, m_ in zip(self.mouse_toque, (W, H)))
         R = 230
         r = int(R / 1.8)
         ret = pygame.Rect(mx - r, my - r, r * 2, r * 2).clip(tela.get_rect())
