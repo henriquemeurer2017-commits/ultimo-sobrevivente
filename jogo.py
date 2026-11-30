@@ -174,6 +174,7 @@ class Jogo:
     # botoes da tela de toque: (tecla, texto, x, y)
     BOTOES_TOQUE = [  # botoes GRANDES para o dedo (os do lado sao maiores que os de cima)
         ("e", "Pegar", 1224, 292), ("r", "Recarr.", 1224, 376), ("roda", "Arma", 1224, 460), ("espaco", "Pular", 1224, 544),
+        ("mira", "Mira", 1046, 376),  # liga/desliga a mira (so celular e tablet)
         ("h", "Curar", 1136, 334), ("f", "Comer", 1136, 418), ("g", "Beber", 1136, 502),
         ("v", "Mochila", 520, 42), ("m", "Mapa", 594, 42), ("x", "Thor", 668, 42), ("z", "Recua", 742, 42),
         ("l", "Luz", 816, 42), ("b", "Constr.", 890, 42), ("esc", "Pausa", 964, 42),
@@ -492,10 +493,12 @@ class Jogo:
             dedos[fid] = dict(papel="botao", x=x, y=y)
             self.escolher_arma = True
             return
-        for tecla, _txt, bx, by in self.BOTOES_TOQUE:
+        for tecla, _txt, bx, by in self.botoes_toque():
             if (x - bx) ** 2 + (y - by) ** 2 < (self.raio_botao(by) + 4) ** 2:
                 dedos[fid] = dict(papel="botao", x=x, y=y)
-                if tecla == "roda":
+                if tecla == "mira":
+                    self.trocar_mira_toque()
+                elif tecla == "roda":
                     self.escolher_arma = True  # abre a janela GRANDE com todas as armas
                 else:
                     k = {"espaco": pygame.K_SPACE, "esc": pygame.K_ESCAPE}.get(tecla) or getattr(pygame, "K_" + tecla)
@@ -3538,6 +3541,21 @@ class Jogo:
         self.f_med = pygame.font.SysFont("segoeui", 23, bold=True)
         self.f_med2 = pygame.font.SysFont("segoeui", 22)
 
+    tem_botao_mira = sys.platform != "win32"  # no programa do computador a mira e o botao direito do mouse
+
+    def botoes_toque(self):
+        return [b for b in self.BOTOES_TOQUE if b[0] != "mira" or self.tem_botao_mira]
+
+    def trocar_mira_toque(self):
+        self.mira_toque = not self.__dict__.get("mira_toque")
+        self.som("clique", 0.5)
+        if not self.mira_toque:
+            self.msg("Mira desligada.", (220, 220, 220))
+        elif ARMAS[ARMA_IDX[self.arma]]["melee"]:
+            self.msg("Mira LIGADA: ela funciona quando você pegar uma arma de tiro.", (255, 220, 140))
+        else:
+            self.msg("Mira LIGADA: agora, quando você atirar, atira mirando.", (160, 255, 170))
+
     def entrada_toque(self):
         dedos = self.__dict__.setdefault("dedos", {})
         mv, corre, tiro = (0.0, 0.0), False, False
@@ -3563,7 +3581,10 @@ class Jogo:
             self.mouse_toque = pos
         else:
             pos = self.__dict__.get("mouse_toque", (W / 2 + 160, H / 2))
-        return mv, corre, False, tiro, pos
+        # botao Mira ligado: enquanto o dedo atira, atira mirando (faca e outras armas de mao nao tem mira)
+        com_mira = bool(mira and self.tem_botao_mira and self.__dict__.get("mira_toque")
+                        and not ARMAS[ARMA_IDX[self.arma]]["melee"])
+        return mv, corre, com_mira, tiro, pos
 
     def rects_escolher_arma(self):
         """Quadrados GRANDES de cada arma, para escolher com o dedo."""
@@ -3611,15 +3632,17 @@ class Jogo:
         pygame.draw.circle(cam, (255, 255, 255, 150), (int(kx), int(ky)), 40)
         if not joy:
             self.texto("andar", (cx, cy + JR + 10), self.f_peq, (230, 230, 230), centro=True)
-        for tecla, txt, bx, by in self.BOTOES_TOQUE:
+        for tecla, txt, bx, by in self.botoes_toque():
             rb_ = self.raio_botao(by)
             apertado = any((d["x"] - bx) ** 2 + (d["y"] - by) ** 2 < (rb_ + 4) ** 2 and d["papel"] == "botao"
                            for d in dedos.values())
-            pygame.draw.circle(cam, (255, 220, 140, 150) if apertado else (20, 22, 28, 150), (bx, by), rb_)
+            ligada_ = tecla == "mira" and self.__dict__.get("mira_toque")
+            pygame.draw.circle(cam, (50, 170, 80, 220) if ligada_ else (255, 220, 140, 150) if apertado else
+                               (20, 22, 28, 150), (bx, by), rb_)
             pygame.draw.circle(cam, (255, 230, 170, 200), (bx, by), rb_, 2)
         tela.blit(cam, (0, 0))
         levantar_ = bool(getattr(self, "outros", None)) and self.amigo_caido_perto() is not None
-        for tecla, txt, bx, by in self.BOTOES_TOQUE:
+        for tecla, txt, bx, by in self.botoes_toque():
             if tecla == "e" and levantar_:  # perto de amigo caido: o botao Pegar vira LEVANTAR, verde
                 pygame.draw.circle(tela, (60, 200, 90), (bx, by), self.raio_botao(by))
                 txt = "Levantar"
@@ -6717,11 +6740,15 @@ class Jogo:
         """Visao pela luneta: o que esta na mira fica grande, o resto fica preto."""
         tela = self.tela
         mx, my = pygame.mouse.get_pos() if self.fake is None else self.fake["mouse"]
+        dedo = next((d for d in self.__dict__.get("dedos", {}).values() if d["papel"] == "mira"), None)
+        if self.toque and dedo:  # celular/tablet: a luneta fica no dedo que atira, nao no do joystick
+            mx, my = int(dedo["x"]), int(dedo["y"])
         R = 230
         r = int(R / 1.8)
         ret = pygame.Rect(mx - r, my - r, r * 2, r * 2).clip(tela.get_rect())
         if ret.w > 4 and ret.h > 4:
-            perto = pygame.transform.smoothscale(tela.subsurface(ret).copy(), (int(ret.w * 1.8), int(ret.h * 1.8)))
+            aumenta = pygame.transform.scale if self.toque else pygame.transform.smoothscale  # mais leve no celular
+            perto = aumenta(tela.subsurface(ret).copy(), (int(ret.w * 1.8), int(ret.h * 1.8)))
             tela.blit(perto, (mx - (mx - ret.x) * 1.8, my - (my - ret.y) * 1.8))
         mk = self.mascara_luneta
         tela.blit(mk, (mx - mk.get_width() // 2, my - mk.get_height() // 2))
