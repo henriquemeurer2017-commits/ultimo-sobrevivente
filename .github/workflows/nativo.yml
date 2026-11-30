@@ -1,4 +1,5 @@
-# Monta o app NATIVO do Android. So roda neste galho; nao mexe no site. Nenhuma senha/chave fica aqui.
+# Monta o app NATIVO do Android e testa num Android de mentira. So roda neste galho; nao mexe no site.
+# Nenhuma senha/chave fica aqui.
 name: app-nativo
 on:
   push:
@@ -9,6 +10,10 @@ jobs:
   apk:
     runs-on: ubuntu-22.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        arq: [arm64-v8a, x86_64]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,13 +35,44 @@ jobs:
           mkdir -p nativo/app
           cp config.py jogo.py graficos.py mundo.py online.py icone.png nativo/main.py nativo/app/
           cd nativo
+          sed -i "s/^android.archs.*/android.archs = ${{ matrix.arq }}/" buildozer.spec
           buildozer android debug > montagem.log 2>&1 || true
-          tail -n 80 montagem.log
+          tail -n 15 montagem.log
           ls bin/*.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: app
+          name: app-${{ matrix.arq }}
           path: |
             nativo/bin/*.apk
             nativo/montagem.log
+  teste:
+    needs: apk
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-x86_64
+          path: nativo
+      - name: liga o acelerador
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash nativo/testar.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fotos
+          path: fotos
