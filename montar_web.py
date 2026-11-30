@@ -152,6 +152,20 @@ document.addEventListener("keydown", telaCheia, {once: true});
 </body>"""
     if "function telaCheia" not in html:
         html = html.replace("</body>", extra, 1)
+    # --ah = 1% da altura que aparece DE VERDADE (no Safari, "vh" conta tambem a parte atras da barra de endereco)
+    altura = """<script>
+(function () {
+    function f() { const h = Math.min(window.innerHeight, (window.visualViewport && !document.activeElement.matches("input,textarea")
+        && window.visualViewport.height) || window.innerHeight);
+        document.documentElement.style.setProperty("--ah", (h / 100) + "px"); }
+    function g() { try { f(); } catch (e) { document.documentElement.style.setProperty("--ah", (innerHeight / 100) + "px"); } }
+    g(); ["resize", "orientationchange", "pageshow", "load"].forEach(n => addEventListener(n, g)); setInterval(g, 300);
+    if (window.visualViewport) visualViewport.addEventListener("resize", g);
+})();
+</script>
+</head>"""
+    if "--ah" not in html:
+        html = html.replace("</head>", altura, 1)
     # tela de carregamento com cara de jogo de zumbi (some quando o jogo aparece)
     carga = """
 <div id="telacarga">
@@ -173,20 +187,20 @@ document.addEventListener("keydown", telaCheia, {once: true});
   repeating-linear-gradient(90deg, #6a0000 0 18px, transparent 18px 46px); opacity: .55;
   -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent); animation: pinga 4s ease-in-out infinite alternate; }
 @keyframes pinga { from { height: 60px } to { height: 120px } }
-.tc-zumbi { width: min(150px, 22vh); height: min(150px, 22vh); flex: none; image-rendering: pixelated; filter: drop-shadow(0 0 22px #a00);
+.tc-zumbi { width: min(150px, calc(var(--ah, 1vh) * 22)); height: min(150px, calc(var(--ah, 1vh) * 22)); flex: none; image-rendering: pixelated; filter: drop-shadow(0 0 22px #a00);
   animation: balanca 1.6s ease-in-out infinite; }
 @keyframes balanca { 0%,100% { transform: rotate(-6deg) translateY(0) } 50% { transform: rotate(6deg) translateY(-8px) } }
-.tc-titulo { font-size: min(64px, 7vw, 12vh); line-height: 1.1; white-space: nowrap; text-align: center; font-weight: 900; color: #e3271b; letter-spacing: .04em; margin-top: min(14px, 2vh);
+.tc-titulo { font-size: min(64px, 7vw, calc(var(--ah, 1vh) * 12)); line-height: 1.1; white-space: nowrap; text-align: center; font-weight: 900; color: #e3271b; letter-spacing: .04em; margin-top: min(14px, calc(var(--ah, 1vh) * 2));
   text-shadow: 4px 5px 0 #300, 0 0 26px #ff1a1a88; animation: treme 3s infinite; }
 @keyframes treme { 0%,92%,100% { transform: translate(0,0) } 94% { transform: translate(-3px,2px) } 96% { transform: translate(3px,-2px) } }
-.tc-sub { font-size: min(18px, 4.4vh, 4.6vw); color: #b9a99a; margin-bottom: min(26px, 3vh); }
-.tc-barra { width: min(520px, 80vw); height: min(18px, 4.5vh); flex: none; border: 2px solid #7a1a14; border-radius: 10px; background: #1a0a0a; overflow: hidden; }
+.tc-sub { font-size: min(18px, calc(var(--ah, 1vh) * 4.4), 4.6vw); color: #b9a99a; margin-bottom: min(26px, calc(var(--ah, 1vh) * 3)); }
+.tc-barra { width: min(520px, 80vw); height: min(18px, calc(var(--ah, 1vh) * 4.5)); flex: none; border: 2px solid #7a1a14; border-radius: 10px; background: #1a0a0a; overflow: hidden; }
 .tc-enche { height: 100%; width: 0%; background: linear-gradient(90deg, #7a0d08, #e3271b); box-shadow: 0 0 14px #e3271b;
   animation: enche 32s cubic-bezier(.2,.7,.4,1) forwards; }
 @keyframes enche { to { width: 96% } }
-.tc-txt { margin-top: min(12px, 2vh); font-size: min(18px, 4.6vh, 5vw); font-weight: bold; }
-.tc-aviso { margin-top: min(10px, 1.6vh); padding: 0 12px; font-size: min(14px, 3.7vh, 3.6vw); color: #a89888; text-align: center; line-height: 1.35; }
-.tc-dica { margin-top: min(26px, 3vh); font-size: min(16px, 4.2vh, 4.4vw); color: #f0c070; text-align: center; max-width: 80vw; min-height: 22px; }
+.tc-txt { margin-top: min(12px, calc(var(--ah, 1vh) * 2)); font-size: min(18px, calc(var(--ah, 1vh) * 4.6), 5vw); font-weight: bold; }
+.tc-aviso { margin-top: min(10px, calc(var(--ah, 1vh) * 1.6)); padding: 0 12px; font-size: min(14px, calc(var(--ah, 1vh) * 3.7), 3.6vw); color: #a89888; text-align: center; line-height: 1.35; }
+.tc-dica { margin-top: min(26px, calc(var(--ah, 1vh) * 3)); font-size: min(16px, calc(var(--ah, 1vh) * 4.2), 4.4vw); color: #f0c070; text-align: center; max-width: 80vw; min-height: 22px; }
 </style>
 <script>
 (function () {
@@ -602,13 +616,13 @@ window.supaPegar = function (id) {
 #iphone { display: none; position: fixed; inset: 0; z-index: 99999998; background: #000000e8; align-items: center;
   justify-content: center; font-family: Arial, sans-serif; color: #f0e4d8; padding: 4px; box-sizing: border-box; }
 body.aviso-iphone #instalar { display: none !important; }
-.ip-caixa { background: #1a1414; border: 2px solid #c8963c; border-radius: 14px; padding: min(16px, 3vh) 18px; max-width: 620px;
-  max-height: 98vh; overflow: auto; box-sizing: border-box; text-align: center; }
-.ip-t { font-size: min(24px, 8vh); font-weight: 900; color: #ffcf70; }
-.ip-s { font-size: min(14px, 5.4vh); color: #c8b8a8; margin: min(6px, 1.5vh) 0; }
-.ip-p { font-size: min(18px, 6.6vh); margin: min(7px, 1.2vh) 0; text-align: left; }
-#ip-nao { border: 0; border-radius: 9px; padding: min(10px, 2.2vh) 18px; background: #4a3a34; color: #f0e4d8;
-  font: bold min(15px, 5.6vh) Arial; }
+.ip-caixa { background: #1a1414; border: 2px solid #c8963c; border-radius: 14px; padding: min(16px, calc(var(--ah, 1vh) * 3)) 18px; max-width: 620px;
+  max-height: calc(var(--ah, 1vh) * 98); overflow: auto; box-sizing: border-box; text-align: center; }
+.ip-t { font-size: min(24px, calc(var(--ah, 1vh) * 8)); font-weight: 900; color: #ffcf70; }
+.ip-s { font-size: min(14px, calc(var(--ah, 1vh) * 5.4)); color: #c8b8a8; margin: min(6px, calc(var(--ah, 1vh) * 1.5)) 0; }
+.ip-p { font-size: min(18px, calc(var(--ah, 1vh) * 6.6)); margin: min(7px, calc(var(--ah, 1vh) * 1.2)) 0; text-align: left; }
+#ip-nao { border: 0; border-radius: 9px; padding: min(10px, calc(var(--ah, 1vh) * 2.2)) 18px; background: #4a3a34; color: #f0e4d8;
+  font: bold min(15px, calc(var(--ah, 1vh) * 5.6)) Arial; }
 </style>
 <script>
 (function () {
