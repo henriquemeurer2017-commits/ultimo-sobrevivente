@@ -13,7 +13,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arq: [arm64-v8a, x86_64]
+        include:
+          - nome: celular
+            arq: "arm64-v8a, armeabi-v7a"
+          - nome: x86_64
+            arq: x86_64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -42,7 +46,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: app-${{ matrix.arq }}
+          name: app-${{ matrix.nome }}
           path: |
             nativo/bin/*.apk
             nativo/montagem.log
