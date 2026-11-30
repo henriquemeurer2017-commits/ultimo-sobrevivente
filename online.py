@@ -4,6 +4,7 @@ Cada aparelho tem uma CHAVE secreta (guardada no recorde) que prova quem e o don
 Os pedidos vao em segundo plano: o jogo nunca trava esperando a internet.
 """
 import json
+import os
 import sys
 import threading
 import uuid
@@ -11,6 +12,16 @@ import uuid
 SUPA_URL = "https://unhrkhisgyguqiezahgf.supabase.co"
 SUPA_KEY = "sb_publishable_mbKUph-vCY6eXbZXoSjLTw_wBgOa7Jr"  # chave publica (feita para ir dentro do jogo)
 NAVEGADOR = sys.platform == "emscripten"
+ANDROID = "ANDROID_ARGUMENT" in os.environ
+
+
+def contexto():
+    """Conexao segura. No Android os certificados vem do pacote certifi. A conferencia NUNCA e desligada."""
+    import ssl
+    if ANDROID:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    return ssl.create_default_context()
 
 
 class Online:
@@ -44,7 +55,7 @@ class Online:
             try:
                 req = urllib.request.Request(f"{SUPA_URL}/rest/v1/rpc/{fn}", data=corpo.encode("utf-8"), method="POST",
                                              headers={"apikey": SUPA_KEY, "Content-Type": "application/json"})
-                with urllib.request.urlopen(req, timeout=12) as r:
+                with urllib.request.urlopen(req, timeout=12, context=contexto()) as r:
                     res = (True, json.loads(r.read().decode("utf-8")))
             except Exception as e:
                 res = (False, str(e))
@@ -87,7 +98,7 @@ def nova_chave():
     return uuid.uuid4().hex + uuid.uuid4().hex
 
 
-class Grupo:
+class GrupoSite:
     """Canal ao vivo do grupo (jogar junto). Cada mundo tem uma SALA com o nome do dono do mundo.
     Por enquanto so funciona no site (navegador)."""
 
@@ -157,3 +168,113 @@ class Grupo:
             return json.loads(str(platform.window.grupoPegar() or "[]"))
         except Exception:
             return []
+
+
+class GrupoNativo:
+    """O mesmo canal ao vivo, direto do Python (app nativo, sem pagina). Ainda sem microfone."""
+
+    def __init__(self, ligado=True):
+        self.ligado, self.sala, self.canal = ligado, None, None
+
+    def entrar(self, sala, eu=""):
+        self.sair()
+        if self.ligado and sala:
+            self.sala = sala
+            self.canal = _Canal(str(sala))
+
+    def sair(self):
+        if self.canal:
+            self.canal.vivo = False
+        self.sala = self.canal = None
+
+    def enviar(self, evento, dados):
+        c = self.canal
+        if c and c.pronto and len(c.saida) < 200:
+            c.saida.append((evento, json.loads(json.dumps(dados))))
+
+    def pegar(self):
+        c = self.canal
+        if not c:
+            return []
+        with c.trava:
+            lista, c.msgs = c.msgs, []
+        return lista
+
+    def mic(self, liga):
+        pass
+
+    def estado_mic(self):
+        return "indisponivel"
+
+    def falando(self):
+        return set()
+
+
+class _Canal:
+    def __init__(self, sala):
+        from urllib.parse import quote
+        self.topico = "realtime:grupo-" + quote(sala.lower(), safe="!~*'()")
+        self.vivo, self.pronto, self.msgs, self.saida = True, False, [], []
+        self.trava = threading.Lock()
+        threading.Thread(target=self.rodar, daemon=True).start()
+
+    def rodar(self):
+        import time
+        while self.vivo:
+            try:
+                self.conversar()
+            except Exception as e:
+                print("grupo:", type(e).__name__, e)
+            self.pronto = False
+            self.saida = []
+            if self.vivo:
+                time.sleep(3)
+
+    def conversar(self):
+        import time
+        import websocket
+        ws = websocket.create_connection(
+            SUPA_URL.replace("https", "wss") + f"/realtime/v1/websocket?apikey={SUPA_KEY}&vsn=1.0.0",
+            timeout=12, sslopt={"context": contexto()})
+        ref = 0
+
+        def manda(topico, evento, corpo):
+            nonlocal ref
+            ref += 1
+            ws.settimeout(12)
+            ws.send(json.dumps({"topic": topico, "event": evento, "ref": str(ref), "payload": corpo}))
+            ws.settimeout(0.02)
+
+        try:
+            manda(self.topico, "phx_join", {"config": {"broadcast": {"self": False}, "presence": {"key": ""},
+                                                       "private": False}})
+            batida = time.time()
+            while self.vivo:
+                while self.saida:
+                    evento, d = self.saida.pop(0)
+                    manda(self.topico, "broadcast", {"type": "broadcast", "event": evento, "payload": d})
+                if time.time() - batida > 25:
+                    batida = time.time()
+                    manda("phoenix", "heartbeat", {})
+                try:
+                    txt = ws.recv()
+                except websocket.WebSocketTimeoutException:
+                    continue
+                if not txt:
+                    return
+                m = json.loads(txt)
+                if m.get("event") == "phx_reply" and m.get("topic") == self.topico:
+                    if (m.get("payload") or {}).get("status") == "error":
+                        return
+                    self.pronto = True
+                elif m.get("event") == "broadcast":
+                    p = m.get("payload") or {}
+                    if p.get("event") != "voz":
+                        with self.trava:
+                            self.msgs.append({"event": p.get("event"), "payload": p.get("payload") or {}})
+                            del self.msgs[:-300]
+        finally:
+            ws.close()
+
+
+Grupo = GrupoNativo if ANDROID else GrupoSite

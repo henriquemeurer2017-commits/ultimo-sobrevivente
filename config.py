@@ -2,6 +2,10 @@
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ANDROID = "ANDROID_ARGUMENT" in os.environ  # app nativo
+if ANDROID:  # os saves ficam FORA da pasta do jogo, que e trocada a cada atualizacao do app
+    HERE = os.path.join(os.environ.get("ANDROID_PRIVATE", HERE), "dados")
+    os.makedirs(HERE, exist_ok=True)
 SAVE_FILE = os.path.join(HERE, "save.json")
 RECORDE_FILE = os.path.join(HERE, "recorde.json")
 ERRO_FILE = os.path.join(HERE, "erro.txt")

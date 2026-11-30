@@ -1,0 +1,42 @@
+# Monta o app NATIVO do Android. So roda neste galho; nao mexe no site. Nenhuma senha/chave fica aqui.
+name: app-nativo
+on:
+  push:
+    branches: [app-nativo]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: confere o codigo no Python 3.10
+        run: python -m py_compile config.py jogo.py graficos.py mundo.py online.py nativo/main.py
+      - name: ferramentas
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q autoconf automake libtool libtool-bin pkg-config zlib1g-dev libffi-dev libssl-dev libltdl-dev gettext
+          pip install -q "buildozer==1.5.0" "cython==0.29.36" "setuptools<70" virtualenv
+      - name: monta
+        run: |
+          mkdir -p nativo/app
+          cp config.py jogo.py graficos.py mundo.py online.py icone.png nativo/main.py nativo/app/
+          cd nativo
+          buildozer android debug > montagem.log 2>&1 || true
+          tail -n 80 montagem.log
+          ls bin/*.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app
+          path: |
+            nativo/bin/*.apk
+            nativo/montagem.log

@@ -199,6 +199,8 @@ class Jogo:
             pass
         flags = 0 if (TESTE or sys.platform == "emscripten") else (pygame.SCALED | pygame.FULLSCREEN)
         self.tela = pygame.display.set_mode((W, H), flags)
+        if ANDROID:
+            pygame.key.stop_text_input()  # o teclado so abre quando toca num lugar de escrever
         self.relogio = pygame.time.Clock()
         self.f_peq = pygame.font.SysFont("segoeui", 15)
         self.f_med = pygame.font.SysFont("segoeui", 19, bold=True)
@@ -209,6 +211,9 @@ class Jogo:
         if NAVEGADOR:  # no navegador nao tem a letra Impact
             self.f_morte = pygame.font.Font(None, 210)
             self.f_morte.set_bold(True)
+        if ANDROID:
+            self.toque = True
+            self.fontes_celular()
         self.sons = G.criar_sons()
         for novo, base in (("smg", "pistola"), ("besta", "clique"), ("facao", "faca"), ("katana", "faca"),
                            ("minigun", "fuzil"), ("dragao", "espingarda"), ("dourado", "rifle"), ("rpg", "espingarda")):
@@ -409,8 +414,8 @@ class Jogo:
             if e.type == pygame.QUIT:
                 self.sair()
             elif e.type == pygame.KEYDOWN:
-                self.teclas.add(e.key)
-                if getattr(e, "unicode", ""):
+                self.teclas.add(pygame.K_ESCAPE if e.key == getattr(pygame, "K_AC_BACK", -1) else e.key)
+                if getattr(e, "unicode", "") and not ANDROID:
                     self.digitado = (self.__dict__.get("digitado", "") + e.unicode)[-12:]
                     if e.unicode.isprintable():
                         self.letras += e.unicode
@@ -419,9 +424,18 @@ class Jogo:
                         pygame.display.toggle_fullscreen()
                     except Exception:
                         pass
+            elif e.type == pygame.TEXTINPUT and ANDROID:
+                self.letras += e.text
+                self.digitado = (self.__dict__.get("digitado", "") + e.text)[-12:]
+            elif ANDROID and e.type == getattr(pygame, "APP_WILLENTERBACKGROUND", -1):
+                self.dedos = {}
+                if self.mundo is not None and self.estado in ("jogo", "pausa", "mapa", "construir"):
+                    self.salvar()
             elif e.type == pygame.MOUSEBUTTONDOWN:
                 if e.button == 1:
                     self.click = True
+                    if ANDROID and self.estado in ("nome", "mundos", "amigos"):
+                        pygame.key.start_text_input()
                 elif e.button == 3:
                     self.click_dir = True
             elif e.type == pygame.MOUSEWHEEL:
@@ -431,8 +445,19 @@ class Jogo:
                     self.t_roda = time.time()
             elif e.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP) and not NAVEGADOR:
                 self.toque_evento(e)
+        if ANDROID:
+            self.teclado_android()
         if NAVEGADOR:  # no site os dedos vem direto da pagina (o navegador so transforma toque em clique)
             self.ler_toques_da_pagina()
+
+    def teclado_android(self):
+        """Abre e fecha o teclado do celular conforme a tela."""
+        quer = self.estado in ("nome", "mundos", "amigos") or self.console_ativo
+        if self.console_ativo and not self.__dict__.get("tec_console"):
+            pygame.key.start_text_input()
+        if not quer and self.__dict__.get("tec_queria"):
+            pygame.key.stop_text_input()
+        self.tec_queria, self.tec_console = quer, self.console_ativo
 
     def ler_toques_da_pagina(self):
         try:
@@ -1168,7 +1193,7 @@ class Jogo:
     def desenhar_mic(self):
         """Botao do microfone: aparece quando tem amigo no seu mundo. Clica liga, clica de novo desliga."""
         self.rect_mic = None
-        if self.estado != "jogo" or not self.grupo.ligado or not self.outros_aqui():
+        if ANDROID or self.estado != "jogo" or not self.grupo.ligado or not self.outros_aqui():
             return
         r = pygame.Rect(W - 92, 500, 64, 64)  # do lado direito, em cima da arma
         if self.toque:  # celular: do lado dos botoes grandes (sem ficar em cima deles)
