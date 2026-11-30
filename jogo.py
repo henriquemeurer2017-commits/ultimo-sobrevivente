@@ -3907,6 +3907,36 @@ class Jogo:
         return r
 
     def _alvo_interacao(self):
+        return self._alvo_base() or self._alvo_escada()
+
+    def _alvo_escada(self):
+        """Na FRENTE da escada desenhada (torre do trem ou entrada do metro) tambem sobe/desce, sem precisar encostar."""
+        p, m = self.p, self.mundo
+        if self.dirigindo or self.telhado_b or self.no_elevado is not None or self.metro is not None                 or self.__dict__.get("piloto"):
+            return None
+        perto = []
+        for i_, el in enumerate(getattr(m, "elevados", ())):
+            ox, oy = (0, 34) if el["dir"] == "h" else (34, 0)  # o mesmo lugar onde a escada e desenhada
+            for px_, py_ in el["pilares"]:
+                d = math.hypot(px_ + ox - p.x, py_ + oy - p.y)
+                if d < 62:
+                    perto.append((d, ("subir_elevado", (i_, px_, py_))))
+        for mt in getattr(m, "metros", ()):
+            ex_, ey_ = mt["ent"]
+            if abs(ex_ - p.x) < 70 and abs(ey_ - p.y) < 88:  # em qualquer lado da entrada do metro
+                perto.append((math.hypot(ex_ - p.x, ey_ - p.y), ("descer_metro", mt)))
+        return min(perto, key=lambda o: o[0])[1] if perto else None
+
+    def lugar_livre(self, x, y):
+        """O lugar livre mais perto (para nao sair preso dentro de uma pedra ou parede)."""
+        for raio in range(0, 200, 10):
+            for k in range(16 if raio else 1):
+                x_, y_ = x + math.cos(k / 16 * 6.283) * raio, y + math.sin(k / 16 * 6.283) * raio
+                if not self.mundo.bloqueado(x_, y_, self.p.r):
+                    return x_, y_
+        return x, y
+
+    def _alvo_base(self):
         p = self.p
         m = self.mundo
         if self.dirigindo:
@@ -3928,6 +3958,11 @@ class Jogo:
             for i_, el in enumerate(getattr(m, "elevados", ())):
                 for px_, py_ in el["pilares"]:
                     if abs(px_ - p.x) < 60 and abs(py_ - p.y) < 60 and math.hypot(px_ - p.x, py_ - p.y) < 52:
+                        d_ = math.hypot(px_ - p.x, py_ - p.y)
+                        mt = next((q for q in getattr(m, "metros", ())
+                                   if math.hypot(q["ent"][0] - p.x, q["ent"][1] + 30 - p.y) < min(56, d_)), None)
+                        if mt:  # a entrada do metro esta mais perto que a torre
+                            return ("descer_metro", mt)
                         return ("subir_elevado", (i_, px_, py_))
         if self.metro is not None:
             mt = m.metros[self.metro]
@@ -4126,11 +4161,7 @@ class Jogo:
             px_, py_ = obj
             self.no_elevado = None
             self.no_trem = None
-            for k_ in range(12):
-                a_ = k_ / 12 * 6.283
-                x_, y_ = px_ + math.cos(a_) * 44, py_ + math.sin(a_) * 44
-                if not self.mundo.bloqueado(x_, y_, self.p.r):
-                    break
+            x_, y_ = self.lugar_livre(px_, py_ + 44)
             self.p.x, self.p.y = x_, y_
             self.som("clique", 0.5)
             self.msg("Você desceu da torre.", (220, 230, 200))
@@ -4144,7 +4175,7 @@ class Jogo:
             if tipo == "descer_metro":
                 x_, y_ = obj["saidas"][0]
             else:
-                x_, y_ = obj["ent"][0], obj["ent"][1] + 70
+                x_, y_ = self.lugar_livre(obj["ent"][0], obj["ent"][1] + 70)
             self.p.x, self.p.y = x_, y_
             cao = self.cao
             if cao and cao["amigo"] and not cao.get("morto") and not cao.get("sentado"):
