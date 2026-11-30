@@ -3468,7 +3468,7 @@ class Jogo:
         k = (cx, cy)
         s = self.cache_chao.get(k)
         if s is None:
-            s = G.vivo(self.tingir(self.mundo.assar_chao(cx, cy)), 1.25, 1.06)
+            s = G.vivo(self.tingir(self.mundo.assar_chao(cx, cy)), self.cap().get("sat", 1.25), 1.06)
             self.cache_chao[k] = s
             if len(self.cache_chao) > 60:
                 self.cache_chao.popitem(last=False)
@@ -3480,14 +3480,26 @@ class Jogo:
         """Prepara os pedacos VIZINHOS do mapa um pouquinho por quadro, antes de aparecerem (assim nao da tranco)."""
         job = self.__dict__.get("job_mapa")
         dono = (id(self.mundo), id(self.cache_chao), self.estacao(), self.capitulo, self.__dict__.get("versao_mapa", 0))
+        px_, py_ = self.__dict__.get("cam_antes", (self.cam[0], self.cam[1]))
+        vx, vy = self.cam[0] - px_, self.cam[1] - py_
+        self.cam_antes = (self.cam[0], self.cam[1])
+        if abs(vx) + abs(vy) > 400:  # teletransporte
+            vx = vy = 0
+        self.vai_x = self.__dict__.get("vai_x", 0.0) * 0.9 + vx * 0.1
+        self.vai_y = self.__dict__.get("vai_y", 0.0) * 0.9 + vy * 0.1
         if job and job[0] == dono:
+            ini_ = time.perf_counter()
             try:
                 next(job[1])
+                while time.perf_counter() - ini_ < 0.004:
+                    next(job[1])
             except StopIteration:
                 self.job_mapa = None
             return
         self.job_mapa = None
-        px, py = self.cam[0] / CHPX - 0.5, self.cam[1] / CHPX - 0.5
+        # comeca pelo lado para onde voce esta indo
+        px = (self.cam[0] + clamp(self.vai_x * 80, -600, 600)) / CHPX - 0.5
+        py = (self.cam[1] + clamp(self.vai_y * 80, -600, 600)) / CHPX - 0.5
         faltam = [(cx, cy) for cy in range(cy0 - 1, cy1 + 2) for cx in range(cx0 - 1, cx1 + 2)
                   if 0 <= cx < N // CH and 0 <= cy < N // CH
                   and ((cx, cy) not in self.cache_chao or (cx, cy) not in self.cache_copa)]
@@ -3501,7 +3513,7 @@ class Jogo:
             yield
             s = self.tingir(s)
             yield
-            s = G.vivo(s, 1.25, 1.06)
+            s = G.vivo(s, self.cap().get("sat", 1.25), 1.06)
             if k not in self.cache_chao:
                 self.cache_chao[k] = s
                 if len(self.cache_chao) > 60:
@@ -3509,13 +3521,18 @@ class Jogo:
             yield
         if k not in self.cache_copa:
             self.chunk_copa(cx, cy)
+            yield
+        for b in self.mundo.pred_ch.get(k, ()):  # os telhados tambem ficam prontos antes de aparecer
+            if b["tipo"] != "torre" and b["id"] not in self.telhados:
+                self.telhado(b)
+                yield
 
     def chunk_copa(self, cx, cy):
         k = (cx, cy)
         if k in self.cache_copa:
             self.cache_copa.move_to_end(k)
             return self.cache_copa[k]
-        s = G.vivo(self.tingir(self.mundo.assar_copa(cx, cy), copa=True), 1.3, 1.05)
+        s = G.vivo(self.tingir(self.mundo.assar_copa(cx, cy), copa=True), self.cap().get("sat", 1.3), 1.05)
         if s is not None:
             # transparencia so por pixel (mais rapido) e compactada (RLE): quase tudo e vazio
             s.fill((255, 255, 255, 238), special_flags=pygame.BLEND_RGBA_MULT)
@@ -6359,7 +6376,8 @@ class Jogo:
             txt = self.f_med.render("BUNKER", True, (210, 200, 140))
             s.blit(txt, txt.get_rect(center=(w // 2, h // 2 + 56)))
             pygame.draw.rect(s, (50, 56, 40), (0, 0, w, h), 5)
-        G.vivo(s, 1.2, 1.05)
+        G.vivo(s, 1.02 if b["tipo"] == "casa" else 1.1, 1.05)  # (antes o vermelho estourava)
+        G.acabamento_telhado(s, b["id"] + 5, b["tipo"] == "casa")
         for px, py in (b.get("portas", []) if b["tipo"] in ("casa", "militar", "hospital", "posto", "mercado",
                                                               "shopping", "gas") else []):
             lx = (px - b["x"]) * T

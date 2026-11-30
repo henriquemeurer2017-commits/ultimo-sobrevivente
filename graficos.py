@@ -91,6 +91,103 @@ def textura_chao(seed, s):
     return np.clip(tex, 0.72, 1.25).astype(np.float32)
 
 
+def ruido_periodico(rng, s, cell):
+    """Ruido macio de 0 a 1 que se repete sem emenda (as bordas casam com o pedaco vizinho)."""
+    g = s // cell
+    grid = rng.random((g, g)).astype(np.float32)
+    c = np.arange(s) / cell
+    i = c.astype(int) % g
+    j = (i + 1) % g
+    f = (c - np.floor(c)).astype(np.float32)
+    f = f * f * (3 - 2 * f)
+    cima = grid[i][:, i] * (1 - f) + grid[i][:, j] * f
+    baixo = grid[j][:, i] * (1 - f) + grid[j][:, j] * f
+    return cima * (1 - f[:, None]) + baixo * f[:, None]
+
+
+def textura_agua(seed, s):
+    """Reflexos claros e macios da agua."""
+    rng = np.random.default_rng(seed + 77)
+    a = ruido_periodico(rng, s, 32) + 0.5 * ruido_periodico(rng, s, 16)
+    b = ruido_periodico(rng, s, 64)
+    linha = np.clip(1 - np.abs(a - 0.75 - 0.15 * (b - 0.5)) * 14, 0, 1)
+    return (linha * 20 + (b - 0.5) * 10).astype(np.float32)
+
+
+_SOMBRAS = {}
+
+
+def sombra_redonda(rx, ry, alpha):
+    """Sombra de borda macia, guardada pronta."""
+    k = (rx, ry, alpha)
+    if k not in _SOMBRAS:
+        w, h = rx * 2 + 16, ry * 2 + 16
+        s = pygame.Surface((w, h), pygame.SRCALPHA)
+        x = (np.arange(w) - w / 2 + 0.5) / (rx + 5)
+        y = (np.arange(h) - h / 2 + 0.5) / (ry + 5)
+        d = np.sqrt(x[:, None] ** 2 + y[None, :] ** 2)
+        a = pygame.surfarray.pixels_alpha(s)
+        a[:] = (np.clip((1 - d) / 0.4, 0, 1) ** 0.8 * alpha).astype(np.uint8)
+        del a
+        _SOMBRAS[k] = s
+    return _SOMBRAS[k]
+
+
+_FAIXAS = {}
+
+
+def faixa_sombra(T, lado):
+    """Sombrinha que a parede faz no piso do lado dela."""
+    if (T, lado) not in _FAIXAS:
+        n = 13 if lado == "N" else 9 if lado == "O" else 5
+        s = pygame.Surface((T, T), pygame.SRCALPHA)
+        for k in range(n):
+            a = int(105 * (1 - k / n) ** 1.5)
+            r = {"N": (0, k, T, 1), "S": (0, T - 1 - k, T, 1), "O": (k, 0, 1, T), "L": (T - 1 - k, 0, 1, T)}[lado]
+            s.fill((0, 0, 0, a), r)
+        _FAIXAS[(T, lado)] = s
+    return _FAIXAS[(T, lado)]
+
+
+def acabamento_telhado(s, seed, duas_aguas):
+    """Luz, sujeira e volume no telhado: deixa de ser chapado."""
+    w, h = s.get_size()
+    rng = np.random.default_rng(seed)
+    tam = 256  # a luz e calculada na metade do tamanho (bem mais leve)
+    tx = ruido_periodico(rng, tam, 32) * 0.5 + ruido_periodico(rng, tam, 8) * 0.3 + ruido_periodico(rng, tam, 2) * 0.2
+    x, y = np.arange((w + 1) // 2, dtype=np.float32) * 2, np.arange((h + 1) // 2, dtype=np.float32) * 2
+    luz = np.float32(0.84) + np.float32(0.32) * tx[(x.astype(int) // 2) % tam][:, (y.astype(int) // 2) % tam]
+    luz *= np.float32(1) + np.float32(0.10) * (np.float32(0.5) - (x[:, None] / w + y[None, :] / h) / 2)
+    if duas_aguas:  # a luz vem de cima: perto da cumeeira clareia, perto da beirada escurece
+        if w >= h:
+            luz *= (1.08 - 0.20 * np.abs(y / h * 2 - 1) ** 1.5).astype(np.float32)[None, :]
+        else:
+            luz *= (1.08 - 0.20 * np.abs(x / w * 2 - 1) ** 1.5).astype(np.float32)[:, None]
+    bx, by = np.minimum(x, w - x), np.minimum(y, h - y)
+    luz *= (0.72 + 0.28 * np.clip(bx / 9, 0, 1)).astype(np.float32)[:, None]
+    luz *= (0.72 + 0.28 * np.clip(by / 9, 0, 1)).astype(np.float32)[None, :]
+    m = np.clip(luz * 128, 0, 255).astype(np.uint16)
+    m = np.repeat(np.repeat(m, 2, 0), 2, 1)[:w, :h]
+    arr = pygame.surfarray.pixels3d(s)
+    for c in range(3):
+        k = (arr[:, :, c] * m) >> 7
+        np.minimum(k, 255, out=k)
+        arr[:, :, c] = k
+    del arr
+
+
+def volume(s, forca=26):
+    """Luz de cima e da esquerda e sombra do outro lado (arvores, pedras e arbustos com volume)."""
+    w, h = s.get_size()
+    x = np.linspace(-1, 1, w)[:, None]
+    y = np.linspace(-1, 1, h)[None, :]
+    luz = np.clip(-(x * 0.6 + y * 0.8), -1, 1) * forca - np.clip(np.sqrt(x * x + y * y) - 0.55, 0, 1) * forca * 1.1
+    arr = pygame.surfarray.pixels3d(s)
+    arr[:] = np.clip(arr.astype(np.int16) + luz[:, :, None].astype(np.int16), 0, 255).astype(np.uint8)
+    del arr
+    return s
+
+
 def sombra_suave(rx, ry, alpha=90):
     s = pygame.Surface((rx * 2 + 8, ry * 2 + 8), pygame.SRCALPHA)
     passos = 6
