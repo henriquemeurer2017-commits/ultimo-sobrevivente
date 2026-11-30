@@ -218,7 +218,7 @@ CAPITULOS = {
             desc="", luz=""),
     2: dict(nome="A Dimensão Sombria", cor=(215, 150, 255), mult=(0.92, 0.72, 1.08), soma=(22, -4, 30), zumbi=None,
             moedas=18, desc="o céu é ROXO e os zumbis são MAIS FORTES.", luz="uma LUZ ROXA no céu"),
-    3: dict(nome="A Terra Congelada", cor=(170, 220, 255), mult=(0.86, 0.94, 1.08), soma=(46, 56, 74),
+    3: dict(nome="A Terra Congelada", cor=(170, 220, 255), mult=(0.84, 0.86, 0.96), soma=(6, 16, 34), sat=0.45,
             zumbi="congelado", estacao=2, moedas=22, desc="tudo é GELO e NEVE. Cuidado com o zumbi CONGELADO!",
             luz="uma NEVASCA azul gigante"),
     4: dict(nome="O Deserto de Fogo", cor=(255, 170, 80), mult=(1.16, 0.96, 0.66), soma=(44, 22, -8),

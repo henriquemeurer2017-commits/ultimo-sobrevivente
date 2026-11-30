@@ -53,6 +53,7 @@ COR_MAPA = {
 
 
 class Mundo:
+    MARGEM = 24   # o chao e feito um pouco maior e cortado: assim um pedaco emenda no outro sem linha
     torre_v = 2   # 2 = a torre de radio nasce em QUALQUER lugar; 1 = jeito antigo (no canto mais longe), para mundos velhos
 
     def __init__(self, seed, aviso=None):
@@ -1328,7 +1329,21 @@ class Mundo:
         cores = np.where(nat, cores * (1 - som[:, :, None]), cores)
         self.cores = np.clip(cores, 0, 255).astype(np.uint8)
 
+        # borda torta (sem degraus) entre grama, terra, areia, agua e rua: cada ponto olha um lugar um pouquinho ao lado
+        r_ = np.random.default_rng(self.seed + 31)
+        M = self.MARGEM
+        ix = np.arange(-M, CHPX + M) % CHPX
+
+        def torto():
+            a = (G.ruido_periodico(r_, CHPX, 32) - 0.5) * 34 + (G.ruido_periodico(r_, CHPX, 8) - 0.5) * 9
+            return (a[ix][:, ix] + np.arange(-M, CHPX + M)[:, None]).astype(np.int16)
+
+        self.torto_x, self.torto_y = torto(), torto().T
+        self.tex_agua = G.textura_agua(self.seed, CHPX)
+        im_ = np.arange(-M, CHPX + M, 2) % CHPX
+        self.tex_agua_m = self.tex_agua[im_][:, im_].astype(np.int16)
         self.texturas = [G.textura_chao(self.seed, CHPX)]
+        self.tex_int = np.round(self.texturas[0] * 64).astype(np.uint16)
         self.spr_folhosa = [G.copa_folhosa(rnd, rnd.randint(24, 36)) for _ in range(12)]
         self.spr_pinheiro = [G.copa_pinheiro(rnd, rnd.randint(22, 32)) for _ in range(12)]
         self.spr_pedra = [G.pedra(rnd, 10 + (i % 4) * 2) for i in range(8)]
@@ -1336,6 +1351,12 @@ class Mundo:
         self.spr_capim_p = [G.capim(rnd, rnd.randint(9, 14)) for _ in range(12)]
         self.spr_capim_g = [G.capim(rnd, rnd.randint(22, 34)) for _ in range(12)]
         self.spr_tufo = [G.tufo(rnd) for _ in range(16)]
+        for lista_ in (self.spr_folhosa, self.spr_pinheiro):
+            for sp_ in lista_:
+                G.volume(sp_, 30)
+        for lista_ in (self.spr_pedra, self.spr_arbusto):
+            for sp_ in lista_:
+                G.volume(sp_, 22)
         self.spr_carro = []
         self.base_carro = []
         for c in self.carros:
@@ -1372,13 +1393,65 @@ class Mundo:
         """O mesmo, aos poucos (um pouquinho por quadro, para o jogo nao dar tranco)."""
         x0 = cx * CH
         y0 = cy * CH
-        small = pygame.surfarray.make_surface(np.ascontiguousarray(self.cores[y0:y0 + CH + 2, x0:x0 + CH + 2].transpose(1, 0, 2)))
-        big = pygame.transform.smoothscale(small, ((CH + 2) * T, (CH + 2) * T))
-        s = big.subsurface((T, T, CHPX, CHPX)).copy()
+        M = self.MARGEM          # tudo aqui e feito na METADE do tamanho e depois ampliado macio: 4 vezes mais leve
+        gx = np.clip(((self.torto_x[::2, ::2] + x0 * T) >> 5) + 1, 0, N + 1)
+        gy = np.clip(((self.torto_y[::2, ::2] + y0 * T) >> 5) + 1, 0, N + 1)
+        tipo = self.tpad[gy, gx]
+        tem = self.tpad[y0:y0 + CH + 2, x0:x0 + CH + 2]
+        tem_rua = (tem == ASFALTO).any()
+        if tem_rua:  # rua: beirada quase reta (so um pouquinho gasta)
+            bx = np.arange(-M, CHPX + M, 2)[:, None]
+            gx2 = np.clip(((((self.torto_x[::2, ::2] - bx) >> 2) + bx + x0 * T) >> 5) + 1, 0, N + 1)
+            gy2 = np.clip(((((self.torto_y[::2, ::2] - bx.T) >> 2) + bx.T + y0 * T) >> 5) + 1, 0, N + 1)
+            t2 = self.tpad[gy2, gx2]
+            usa = (t2 == ASFALTO) | (tipo == ASFALTO)
+            gx, gy = np.where(usa, gx2, gx), np.where(usa, gy2, gy)
+            tipo = np.where(usa, t2, tipo)
+            yield
+        lado = CHPX // 2 + M
+        s = pygame.surfarray.make_surface(self.cores[gy, gx])
+        s = pygame.transform.smoothscale(pygame.transform.smoothscale(s, (lado // 2, lado // 2)), (lado, lado))
+        yield
+
+        def perto(mask, d):  # pontos a ate d (meios pixels) da mascara
+            v = mask.copy()
+            for q in (d, -d):
+                v |= np.roll(mask, q, 0) | np.roll(mask, q, 1)
+            q = d * 3 // 4
+            if q:
+                for qx in (q, -q):
+                    a_ = np.roll(mask, qx, 0)
+                    v |= np.roll(a_, q, 1) | np.roll(a_, -q, 1)
+            return v
+
+        agua = (tipo == AGUA) | (tipo == PONTE)
+        if tem_rua or agua.any():
+            f = pygame.surfarray.array3d(s).astype(np.int16)
+            if agua.any():
+                terra = ~agua
+                f += (self.tex_agua_m * agua)[:, :, None]
+                f += (agua & perto(terra, 7))[:, :, None] * np.array([10, 26, 26], np.int16)   # agua rasa, mais clara
+                yield
+                f += (agua & perto(terra, 2))[:, :, None] * np.array([54, 62, 58], np.int16)   # espuma na beirada
+                f -= (f >> 2) * (terra & perto(agua, 5))[:, :, None]                            # terra molhada
+                yield
+            if tem_rua:
+                rua = tipo == ASFALTO
+                f += (rua & perto(~rua, 2))[:, :, None] * np.int16(13)                          # beirada gasta da rua
+                f -= (f >> 2) * (~rua & perto(rua, 2))[:, :, None]
+                yield
+            np.clip(f, 0, 255, out=f)
+            s = pygame.surfarray.make_surface(f.astype(np.uint8))
+            del f
+        s = pygame.transform.smoothscale(s, (lado * 2, lado * 2)).subsurface((M, M, CHPX, CHPX)).copy()
+        yield
         arr = pygame.surfarray.pixels3d(s)
         tex = self.texturas[(cx * 7 + cy * 13) % len(self.texturas)]
-        arr[:] = np.clip(arr * tex[:, :, None], 0, 255).astype(np.uint8)
-        del arr
+        for c_ in range(3):
+            k_ = (arr[:, :, c_] * self.tex_int) >> 6
+            np.minimum(k_, 255, out=k_)
+            arr[:, :, c_] = k_
+        del arr, tex
         yield
 
         r = random.Random(self.seed * 1000003 + cx * 7919 + cy)
@@ -1443,16 +1516,19 @@ class Mundo:
                 a = self.arvores.get(ty * N + tx)
                 if a:
                     rr = 30 if a[2] == "folhosa" else 26
-                    pygame.draw.ellipse(sombra, (0, 0, 0, 55), (a[0] - ox - rr + 10, a[1] - oy - rr * 0.8 + 12, rr * 2, rr * 1.6))
-                    pygame.draw.ellipse(sombra, (0, 0, 0, 40), (a[0] - ox - rr * 0.6 + 9, a[1] - oy - rr * 0.5 + 10, rr * 1.2, rr))
+                    sb = G.sombra_redonda(rr + 4, int(rr * 0.9), 92)
+                    sombra.blit(sb, (a[0] - ox + 11 - sb.get_width() // 2, a[1] - oy + 13 - sb.get_height() // 2))
         for b in self.pred_ch.get((cx, cy), ()):
             if b["tipo"] != "torre":
-                pygame.draw.rect(sombra, (0, 0, 0, 70), (b["x"] * T - ox + 12, b["y"] * T - oy + 14, b["w"] * T, b["h"] * T),
-                                 border_radius=4)
+                for q_, a_ in ((10, 26), (6, 48), (3, 74), (0, 98)):  # sombra da casa com a borda macia
+                    pygame.draw.rect(sombra, (0, 0, 0, a_), (b["x"] * T - ox + 12 - q_, b["y"] * T - oy + 14 - q_,
+                                                             b["w"] * T + 2 * q_, b["h"] * T + 2 * q_), border_radius=6 + q_)
         for yy in (cy - 1, cy, cy + 1):
             for xx in (cx - 1, cx, cx + 1):
                 for c in self.carros_ch.get((xx, yy), ()):
-                    pygame.draw.ellipse(sombra, (0, 0, 0, 70), (c["x"] - ox - 30 + 6, c["y"] - oy - 30 + 8, 60, 60))
+                    sb = G.sombra_redonda(29, 25, 105)
+                    sombra.blit(sb, (c["x"] - ox + 4 - sb.get_width() // 2, c["y"] - oy + 6 - sb.get_height() // 2))
+        yield
         s.blit(sombra, (0, 0))
 
         # pisos, paredes, pontes (bem definidos)
@@ -1510,6 +1586,14 @@ class Mundo:
                                            (-1, 0, (px, py, 3, T)), (1, 0, (px + T - 3, py, 3, T))):
                         if self.tile(tx + dx, ty + dy) == AGUA:
                             pygame.draw.rect(s, (70, 50, 32), rect)
+        yield
+        for ly in range(CH):
+            for lx in range(CH):
+                tx, ty = x0 + lx, y0 + ly
+                if t[ty * N + tx] in (PISO_MAD, PISO_HOSP, PISO_CONC):
+                    for lado_, dx, dy in (("N", 0, -1), ("O", -1, 0), ("S", 0, 1), ("L", 1, 0)):
+                        if self.tile(tx + dx, ty + dy) in (PAREDE, PAREDE_CONC):
+                            s.blit(G.faixa_sombra(T, lado_), (lx * T, ly * T))
         yield
         # faixas das ruas
         for (ax, ay, bx, by) in self.ruas:
