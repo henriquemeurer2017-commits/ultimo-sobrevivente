@@ -460,19 +460,18 @@ class Jogo:
 
     def desenhar_texto_teclado(self):
         """O teclado tampa a caixa de escrever: mostra o texto la em cima enquanto ele esta aberto."""
-        try:
-            from android import get_keyboard_height  # pacote do app nativo
-            from android.runnable import Runnable  # noqa: F401
-            aberto = get_keyboard_height() > 80
-        except Exception:
-            aberto = time.time() - self.__dict__.get("t_teclado", 0) < 20
-        if not aberto:
-            return
         txt = {"nome": self.__dict__.get("nick_txt"), "mundos": self.__dict__.get("nome_novo"),
                "amigos": self.__dict__.get("amigo_txt")}.get(self.estado)
         if self.estado == "jogo" and self.console_ativo:
             txt = self.__dict__.get("console_txt")
         if txt is None:
+            return
+        try:
+            from android import get_keyboard_height  # pacote do app nativo
+            aberto = get_keyboard_height() > 80
+        except Exception:
+            aberto = time.time() - self.__dict__.get("t_teclado", 0) < 20
+        if not aberto:
             return
         r = pygame.Rect(140, 8, W - 280, 76)
         pygame.draw.rect(self.tela, (16, 14, 14), r, border_radius=12)
