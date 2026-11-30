@@ -3773,7 +3773,7 @@ class Jogo:
         if mira:
             pygame.draw.circle(tela, (255, 80, 60), (int(mira["x"]), int(mira["y"])), 16, 2)
             pygame.draw.circle(tela, (255, 80, 60), (int(mira["x"]), int(mira["y"])), 3)
-        elif not joy:
+        elif not joy and not self.tem_botao_mira:  # com o botao ATIRAR nao precisa desta dica (ficava em cima dele)
             self.texto("toque aqui para mirar e atirar", (W * 0.72, H * 0.62), self.f_peq, (230, 230, 230), centro=True)
 
     def tela_jogo(self, dt):
@@ -6873,7 +6873,8 @@ class Jogo:
             tela.blit(perto, (mx - (mx - ret.x) * 1.8, my - (my - ret.y) * 1.8))
         mk = self.mascara_luneta
         tela.blit(mk, (mx - mk.get_width() // 2, my - mk.get_height() // 2))
-        self.texto("LUNETA  ·  zumbi distraído leva 3x de dano", (W // 2, 24), self.f_peq, (220, 220, 200), centro=True)
+        if not self.toque:  # no celular este texto ficava atras dos botoes de cima
+            self.texto("LUNETA  ·  zumbi distraído leva 3x de dano", (W // 2, 24), self.f_peq, (220, 220, 200), centro=True)
 
     def debaixo_arvore(self):
         p = self.p
