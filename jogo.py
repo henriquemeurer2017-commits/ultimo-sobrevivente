@@ -184,8 +184,8 @@ class Jogo:
         ("e", "Pegar", 1224, 292), ("r", "Recarr.", 1224, 376), ("roda", "Arma", 1224, 460), ("espaco", "Pular", 1224, 544),
         ("mira", "Mira", 1046, 376),  # liga/desliga a mira (so celular e tablet)
         ("h", "Curar", 1136, 334), ("f", "Comer", 1136, 418), ("g", "Beber", 1136, 502),
-        ("v", "Mochila", 520, 42), ("m", "Mapa", 594, 42), ("x", "Thor", 668, 42), ("z", "Recua", 742, 42),
-        ("l", "Luz", 816, 42), ("b", "Constr.", 890, 42), ("esc", "Pausa", 964, 42),
+        ("v", "Mochila", 518, 42), ("m", "Mapa", 590, 42), ("x", "Thor", 662, 42), ("z", "Recua", 734, 42),
+        ("l", "Luz", 806, 42), ("b", "Constr.", 878, 42), ("esc", "Pausa", 950, 42),
     ]
     JOY_R = 95  # tamanho do joystick
     BOTAO_TIRO = (1030, 488, 58)  # botao ATIRAR (celular e tablet): x, y, raio
@@ -2080,6 +2080,29 @@ class Jogo:
             self.salvar()
 
     # ================================================================ utilidades
+    # no celular/tablet nao tem teclado: troca "aperte E" pelo nome do botao da tela
+    NOME_BOTAO = {"E": "Pegar", "B": "Constr.", "X": "Thor", "Z": "Recua", "F": "Comer", "G": "Beber", "H": "Curar",
+                  "R": "Recarr.", "L": "Luz", "M": "Mapa", "V": "Mochila", "K": "LOJA", "ESC": "Pausa"}
+
+    def para_toque(self, txt):
+        import re
+        t = str(txt).replace("[E] ", "Botão PEGAR: ")
+        t = re.sub(r"\s*\(tecla \w+\)", "", t)
+        nomes = "|".join(self.NOME_BOTAO)
+        t = re.sub(r"\b([Aa])(?:perte|pertar) (" + nomes + r")\b",
+                   lambda m: ("Toque em " if m.group(1) == "A" else "toque em ") + self.NOME_BOTAO[m.group(2)], t)
+        return re.sub(r" \((" + nomes + r")\)", lambda m: f" (botão {self.NOME_BOTAO[m.group(1)]})", t)
+
+    def quebrar(self, txt, fonte, larg):
+        linhas, at = [], ""
+        for pal in txt.split(" "):
+            if at and fonte.size(at + " " + pal)[0] > larg:
+                linhas.append(at)
+                at = pal
+            else:
+                at = (at + " " + pal).strip()
+        return linhas + [at]
+
     def msg(self, txt, cor=(235, 230, 220)):
         self.msgs.append([txt, 5.0, cor])
         if len(self.msgs) > 7:
@@ -7134,7 +7157,7 @@ class Jogo:
                 cor = (255, 120, 100) if self.pente.get(self.arma, 0) == 0 else (240, 240, 240)
                 self.texto(f"{self.pente.get(self.arma, 0)} / {self.inv.get(a['mun'], 0)}", (W - 250, H - 102), self.f_grande, cor)
             extras = [n for n, tem in (("silenciador", self.arma in self.silen), ("mira", self.arma in self.miras)) if tem]
-            if extras:
+            if extras and not self.toque:
                 fm = self.__dict__.get("f_mini") or pygame.font.SysFont("segoeui", 12)
                 self.f_mini = fm
                 self.texto(" + ".join(extras), (W - 140, H - 150), fm, (150, 210, 255), centro=True)
@@ -7283,15 +7306,31 @@ class Jogo:
                     ic_[it_] = sf_
                 tela.blit(ic_[it_], (cx_ - 30, cy_ - 30))
         self.texto(f"zumbis: {self.mortes}", (380, 24), self.f_peq, (200, 170, 160))
-        self.painel(pygame.Rect(W - 207, 238, 194, 34))
-        pygame.draw.circle(tela, (120, 90, 20), (W - 186, 255), 10)
-        pygame.draw.circle(tela, (240, 200, 70), (W - 186, 255), 8)
-        self.texto("DONO" if self.dono else f"{self.moedas}", (W - 168, 243), self.f_med, (255, 220, 110))
-        self.texto("moedas", (W - 90, 246), self.f_peq, (220, 200, 150))
-        self.texto(self.objetivo(), (26, 56), self.f_peq, (255, 225, 150))
+        mx0, my0 = (190, 122) if self.toque else (W - 207, 238)  # celular: sai de baixo do botao Pegar
+        self.painel(pygame.Rect(mx0, my0, 194, 34))
+        pygame.draw.circle(tela, (120, 90, 20), (mx0 + 21, my0 + 17), 10)
+        pygame.draw.circle(tela, (240, 200, 70), (mx0 + 21, my0 + 17), 8)
+        self.texto("DONO" if self.dono else f"{self.moedas}", (mx0 + 39, my0 + 5), self.f_med, (255, 220, 110))
+        self.texto("moedas", (mx0 + 117, my0 + 8), self.f_peq, (220, 200, 150))
+        obj_ = self.objetivo()
+        if self.toque:  # celular: curto, para caber antes dos botoes
+            obj_ = ("Sobreviva até o helicóptero chegar!" if self.resgate is not None else
+                    "Leve as peças até a TORRE DE RÁDIO" if self.inv.get("peca", 0) >= PECAS_RADIO else
+                    f"Ache as peças do rádio: {self.inv.get('peca', 0)} de {PECAS_RADIO}")
+        self.texto(obj_, (26, 56), self.f_peq, (255, 225, 150))
         # mensagens
         y = H - 170
-        for txt, t, cor in reversed(self.msgs):
+        if self.toque:  # celular: mensagens no meio de cima, longe do joystick e do ATIRAR
+            linhas_ = [(ln_, t, cor) for txt, t, cor in self.msgs[-4:]
+                       for ln_ in self.quebrar(self.para_toque(txt), self.f_peq, 640)][-6:]
+            for k_, (ln_, t, cor) in enumerate(linhas_):
+                im_ = self.f_peq.render(ln_, True, cor)
+                fundo_ = pygame.Surface((im_.get_width() + 20, 25), pygame.SRCALPHA)
+                fundo_.fill((10, 10, 12, 130))
+                fundo_.blit(im_, (10, (25 - im_.get_height()) // 2))
+                fundo_.set_alpha(int(255 * clamp(t, 0, 1)))
+                tela.blit(fundo_, (W // 2 - fundo_.get_width() // 2 + 60, 92 + k_ * 27))
+        for txt, t, cor in (() if self.toque else reversed(self.msgs)):
             img = self.f_med2.render(txt, True, cor)
             img.set_alpha(int(255 * min(1, t)))
             sh = self.f_med2.render(txt, True, (0, 0, 0))
@@ -7309,7 +7348,12 @@ class Jogo:
         else:
             alvo = self.alvo_interacao()
             if alvo:
-                self.texto(self.texto_interacao(alvo), (W // 2, H - 100), self.f_med, (255, 245, 210), centro=True)
+                if self.toque:  # celular: em cima da mochila, entre o joystick e o ATIRAR, sem encavalar
+                    for k_, ln_ in enumerate(reversed(self.quebrar(self.para_toque(self.texto_interacao(alvo)),
+                                                                   self.f_med, 620))):
+                        self.texto(ln_, (W // 2, H - 172 - k_ * 28), self.f_med, (255, 245, 210), centro=True)
+                else:
+                    self.texto(self.texto_interacao(alvo), (W // 2, H - 100), self.f_med, (255, 245, 210), centro=True)
         if self.resgate is not None and self.resgate > 0:
             mm = int(self.resgate) // 60
             ss = int(self.resgate) % 60
