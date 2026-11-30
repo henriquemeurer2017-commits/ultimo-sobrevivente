@@ -33,6 +33,7 @@ if os.path.exists(pagina):
     html = html.replace("ume_block : 1,", "ume_block : 0,")
     # o jogo comecava com metade do tamanho (gui_divider 2) e as vezes ficava pequeno e achatado
     html = html.replace("gui_divider : 2,", "gui_divider : 1,")
+    html = html.replace("#7f7f7f", "#000000")  # o que sobra da tela fica preto (era cinza)
     # uma regra so de tamanho da pagina (eram duas, e uma desmanchava a outra)
     html = html.replace('<meta name="viewport" content="height=device-height, initial-scale=1.0">', "")
     html = html.replace('content="width=device-width, initial-scale=1.0"',
@@ -52,16 +53,31 @@ function tamanhoJanela() {
     __larg = w; __alt = h;
     return [w, h];
 }
+function margens() {   // o recorte da camera do celular: os botoes nao ficam embaixo dele
+    let d = document.getElementById("__margens");
+    if (!d) {
+        d = document.createElement("div"); d.id = "__margens";
+        d.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)";
+        document.body.appendChild(d);
+    }
+    const c = getComputedStyle(d);
+    return [parseFloat(c.paddingLeft) || 0, parseFloat(c.paddingRight) || 0];
+}
 function ajustarTela() {
     try {
         if (window.config) window.config.gui_divider = 1;
         const c = document.getElementById("canvas");
         if (!c || !c.width || !c.height) return;
         if (Math.abs(c.width / c.height - 1280 / 720) > 0.01) { c.width = 1280; c.height = 720; }
-        const t = tamanhoJanela(), k = Math.min(t[0] / 1280, t[1] / 720);
-        const w = Math.floor(1280 * k), h = Math.floor(720 * k);
+        const t = tamanhoJanela(), m = margens();
+        const W = t[0] - m[0] - m[1], k = Math.min(W / 1280, t[1] / 720);
+        let w = Math.floor(1280 * k), h = Math.floor(720 * k);
+        if (window.celular && W > t[1]) {   // celular/tablet deitado: estica um pouquinho para encher a tela
+            w = Math.min(Math.floor(W), Math.floor(w * 1.25));
+            h = Math.min(Math.floor(t[1]), Math.floor(h * 1.12));
+        }
         const por = {position: "fixed", right: "auto", bottom: "auto", margin: "0", width: w + "px", height: h + "px",
-                     left: Math.floor((t[0] - w) / 2) + "px", top: Math.floor((t[1] - h) / 2) + "px"};
+                     left: Math.floor(m[0] + (W - w) / 2) + "px", top: Math.floor((t[1] - h) / 2) + "px"};
         for (const n in por) if (c.style[n] !== por[n]) c.style[n] = por[n];
         if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
     } catch (e) {}
@@ -572,6 +588,45 @@ window.supaPegar = function (id) {
         html = html.replace("</body>", servidor, 1)
     if "window.baixarMundo" not in html:
         html = html.replace("</body>", baixar, 1)
+    iphone = """
+<div id="iphone"><div class="ip-caixa">
+  <div class="ip-t">Jogue em TELA CHEIA no iPhone</div>
+  <div class="ip-s">No Safari, o endereço e as abas tampam parte do jogo. Faça isto <b>antes de colocar seu nome</b>:</div>
+  <div class="ip-p"><b>1.</b> Toque em <b>Compartilhar</b> (quadrado com a seta &#8593;)</div>
+  <div class="ip-p"><b>2.</b> Toque em <b>Adicionar à Tela de Início</b></div>
+  <div class="ip-p"><b>3.</b> Abra o jogo pelo <b>ícone novo</b></div>
+  <div class="ip-s">O ícone guarda nome e mundos separados do Safari.</div>
+  <button id="ip-nao">Jogar no Safari mesmo</button>
+</div></div>
+<style>
+#iphone { display: none; position: fixed; inset: 0; z-index: 99999998; background: #000000e8; align-items: center;
+  justify-content: center; font-family: Arial, sans-serif; color: #f0e4d8; padding: 4px; box-sizing: border-box; }
+body.aviso-iphone #instalar { display: none !important; }
+.ip-caixa { background: #1a1414; border: 2px solid #c8963c; border-radius: 14px; padding: min(16px, 3vh) 18px; max-width: 620px;
+  max-height: 98vh; overflow: auto; box-sizing: border-box; text-align: center; }
+.ip-t { font-size: min(24px, 8vh); font-weight: 900; color: #ffcf70; }
+.ip-s { font-size: min(14px, 5.4vh); color: #c8b8a8; margin: min(6px, 1.5vh) 0; }
+.ip-p { font-size: min(18px, 6.6vh); margin: min(7px, 1.2vh) 0; text-align: left; }
+#ip-nao { border: 0; border-radius: 9px; padding: min(10px, 2.2vh) 18px; background: #4a3a34; color: #f0e4d8;
+  font: bold min(15px, 5.6vh) Arial; }
+</style>
+<script>
+(function () {
+    const ios = /iphone|ipod/i.test(navigator.userAgent);
+    let temNome = false;
+    try { temNome = !!JSON.parse(localStorage.getItem("ultimo_recorde") || "{}").nick; } catch (e) {}
+    // quem ja tem nome no Safari nao ve: o icone comeca do zero e a pessoa perderia o nome
+    if (!ios || navigator.standalone || temNome) return;
+    const c = document.getElementById("iphone");
+    c.style.display = "flex";
+    document.body.classList.add("aviso-iphone");
+    ["touchstart", "touchend", "pointerdown", "mousedown"].forEach(n => c.addEventListener(n, e => e.stopPropagation()));
+    document.getElementById("ip-nao").onclick = e => { e.stopPropagation(); c.style.display = "none"; };
+})();
+</script>
+</body>"""
+    if 'id="iphone"' not in html:
+        html = html.replace("</body>", iphone, 1)
     if 'id="instalar"' not in html:
         html = html.replace("</body>", instalar, 1)
     with open(pagina, "w", encoding="utf-8") as f:
