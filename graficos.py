@@ -8,17 +8,33 @@ import pygame
 from config import W, H
 
 
+_TAB_VIVO = {}
+
+
 def vivo(s, sat=1.3, contraste=1.08, brilho=3):
-    """Cores mais vivas e fortes (ideia do Rua dos Zumbis). So mexe nas cores, nunca na transparencia."""
+    """Cores mais vivas e fortes (ideia do Rua dos Zumbis). So mexe nas cores, nunca na transparencia.
+    Usa tabelas prontas com numeros inteiros: da a mesma cor e e muito mais rapido."""
     if s is None:
         return s
+    k = (sat, contraste, brilho)
+    if k not in _TAB_VIVO:
+        v = np.arange(256) * sat * contraste * 32
+        soma = np.arange(766) / 3 * (1 - sat) * contraste * 32 + (128 - 128 * contraste + brilho) * 32
+        _TAB_VIVO[k] = (np.round(v).astype(np.int16), np.round(soma).astype(np.int16))
+    tab, tab_soma = _TAB_VIVO[k]
     arr = pygame.surfarray.pixels3d(s)
-    f = arr.astype(np.float32)
-    cinza = f.mean(axis=2, keepdims=True)
-    f = cinza + (f - cinza) * sat
-    f = (f - 128.0) * contraste + 128.0 + brilho
-    arr[:] = np.clip(f, 0, 255).astype(np.uint8)
-    del arr
+    r, gg, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+    cinza = r.astype(np.uint16)
+    cinza += gg
+    cinza += b
+    base = tab_soma[cinza]
+    for c in (r, gg, b):
+        x = tab[c]
+        x += base
+        x >>= 5
+        np.clip(x, 0, 255, out=x)
+        c[...] = x
+    del r, gg, b, c, arr
     return s
 
 

@@ -1360,6 +1360,16 @@ class Mundo:
         self.mapa = pygame.surfarray.make_surface(np.ascontiguousarray(np.clip(mp, 0, 255).astype(np.uint8).transpose(1, 0, 2)))
 
     def assar_chao(self, cx, cy):
+        """O pedaco inteiro de uma vez."""
+        p = self.assar_chao_passos(cx, cy)
+        while True:
+            try:
+                next(p)
+            except StopIteration as fim:
+                return fim.value
+
+    def assar_chao_passos(self, cx, cy):
+        """O mesmo, aos poucos (um pouquinho por quadro, para o jogo nao dar tranco)."""
         x0 = cx * CH
         y0 = cy * CH
         small = pygame.surfarray.make_surface(np.ascontiguousarray(self.cores[y0:y0 + CH + 2, x0:x0 + CH + 2].transpose(1, 0, 2)))
@@ -1369,12 +1379,15 @@ class Mundo:
         tex = self.texturas[(cx * 7 + cy * 13) % len(self.texturas)]
         arr[:] = np.clip(arr * tex[:, :, None], 0, 255).astype(np.uint8)
         del arr
+        yield
 
         r = random.Random(self.seed * 1000003 + cx * 7919 + cy)
         t = self.t
         ox = x0 * T
         oy = y0 * T
         for ly in range(CH):
+            if ly and ly % 4 == 0:
+                yield
             ty = y0 + ly
             for lx in range(CH):
                 tx = x0 + lx
@@ -1444,6 +1457,8 @@ class Mundo:
 
         # pisos, paredes, pontes (bem definidos)
         for ly in range(CH):
+            if ly and ly % 4 == 0:
+                yield
             ty = y0 + ly
             for lx in range(CH):
                 tx = x0 + lx
@@ -1495,6 +1510,7 @@ class Mundo:
                                            (-1, 0, (px, py, 3, T)), (1, 0, (px + T - 3, py, 3, T))):
                         if self.tile(tx + dx, ty + dy) == AGUA:
                             pygame.draw.rect(s, (70, 50, 32), rect)
+        yield
         # faixas das ruas
         for (ax, ay, bx, by) in self.ruas:
             if bx < x0 - 1 or ax > x0 + CH + 1 or by < y0 - 1 or ay > y0 + CH + 1:

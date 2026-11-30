@@ -2711,8 +2711,14 @@ class Jogo:
             soma = (soma[0] + c_["soma"][0], soma[1] + c_["soma"][1], soma[2] + c_["soma"][2])
         if mult == (1, 1, 1) and not any(soma):
             return s
+        tabs = self.__dict__.setdefault("tab_tingir", {})
+        kt = (tuple(mult), tuple(soma))
+        if kt not in tabs:  # tabela pronta: cor antiga -> cor nova (bem mais rapido)
+            tabs[kt] = [np.clip(np.arange(256, dtype=np.float32) * np.float32(a_) + np.float32(b_), 0, 255).astype(np.uint8)
+                        for a_, b_ in zip(mult, soma)]
         arr = pygame.surfarray.pixels3d(s)
-        arr[:] = np.clip(arr * np.array(mult, np.float32) + np.array(soma, np.float32), 0, 255).astype(np.uint8)
+        for k_ in range(3):
+            arr[:, :, k_] = tabs[kt][k_][arr[:, :, k_]]
         del arr
         return s
 
@@ -3411,11 +3417,45 @@ class Jogo:
         if s is None:
             s = G.vivo(self.tingir(self.mundo.assar_chao(cx, cy)), 1.25, 1.06)
             self.cache_chao[k] = s
-            if len(self.cache_chao) > 48:
+            if len(self.cache_chao) > 60:
                 self.cache_chao.popitem(last=False)
         else:
             self.cache_chao.move_to_end(k)
         return s
+
+    def adiantar_mapa(self, cx0, cy0, cx1, cy1):
+        """Prepara os pedacos VIZINHOS do mapa um pouquinho por quadro, antes de aparecerem (assim nao da tranco)."""
+        job = self.__dict__.get("job_mapa")
+        dono = (id(self.mundo), id(self.cache_chao), self.estacao(), self.capitulo, self.__dict__.get("versao_mapa", 0))
+        if job and job[0] == dono:
+            try:
+                next(job[1])
+            except StopIteration:
+                self.job_mapa = None
+            return
+        self.job_mapa = None
+        px, py = self.cam[0] / CHPX - 0.5, self.cam[1] / CHPX - 0.5
+        faltam = [(cx, cy) for cy in range(cy0 - 1, cy1 + 2) for cx in range(cx0 - 1, cx1 + 2)
+                  if 0 <= cx < N // CH and 0 <= cy < N // CH
+                  and ((cx, cy) not in self.cache_chao or (cx, cy) not in self.cache_copa)]
+        if faltam:
+            self.job_mapa = (dono, self.passos_pedaco(*min(faltam, key=lambda q: (q[0] - px) ** 2 + (q[1] - py) ** 2)))
+
+    def passos_pedaco(self, cx, cy):
+        k = (cx, cy)
+        if k not in self.cache_chao:
+            s = yield from self.mundo.assar_chao_passos(cx, cy)
+            yield
+            s = self.tingir(s)
+            yield
+            s = G.vivo(s, 1.25, 1.06)
+            if k not in self.cache_chao:
+                self.cache_chao[k] = s
+                if len(self.cache_chao) > 60:
+                    self.cache_chao.popitem(last=False)
+            yield
+        if k not in self.cache_copa:
+            self.chunk_copa(cx, cy)
 
     def chunk_copa(self, cx, cy):
         k = (cx, cy)
@@ -3428,11 +3468,12 @@ class Jogo:
             s.fill((255, 255, 255, 238), special_flags=pygame.BLEND_RGBA_MULT)
             s.set_alpha(255, pygame.RLEACCEL)
         self.cache_copa[k] = s
-        if len(self.cache_copa) > 48:
+        if len(self.cache_copa) > 60:
             self.cache_copa.popitem(last=False)
         return s
 
     def invalidar(self, x, y):
+        self.versao_mapa = self.__dict__.get("versao_mapa", 0) + 1  # o pedaco que estava sendo feito recomeca
         cx = int(x // CHPX)
         cy = int(y // CHPX)
         for yy in (cy - 1, cy, cy + 1):
@@ -3685,22 +3726,38 @@ class Jogo:
                            self.f_peq, (255, 225, 150), centro=True)
         self.texto("toque fora para fechar", (W // 2, H - 40), self.f_peq, (200, 200, 200), centro=True)
 
+    def bolinha(self, raio, cor, borda=None, esp=2):
+        """Um botao redondo transparente, guardado pronto."""
+        cache = self.__dict__.setdefault("cache_bolinha", {})
+        k = (raio, cor, borda, esp)
+        if k not in cache:
+            b = pygame.Surface((raio * 2 + 2, raio * 2 + 2), pygame.SRCALPHA)
+            pygame.draw.circle(b, cor, (raio + 1, raio + 1), raio)
+            if borda:
+                pygame.draw.circle(b, borda, (raio + 1, raio + 1), raio, esp)
+            cache[k] = b
+        return cache[k]
+
     def desenhar_toque(self):
         """Joystick e botoes redondos (so no celular)."""
         tela = self.tela
-        cam = self.__dict__.setdefault("camada_toque", pygame.Surface((W, H), pygame.SRCALPHA))
-        cam.fill((0, 0, 0, 0))
         dedos = self.__dict__.get("dedos", {})
         joy = next((d for d in dedos.values() if d["papel"] == "joy"), None)
         JR = self.JOY_R
         cx, cy = (joy["x0"], joy["y0"]) if joy else (200, 450)
-        pygame.draw.circle(cam, (255, 255, 255, 40), (int(cx), int(cy)), JR)
-        pygame.draw.circle(cam, (255, 255, 255, 110), (int(cx), int(cy)), JR, 3)
         kx, ky = (joy["x"], joy["y"]) if joy else (cx, cy)
         if joy and math.hypot(kx - cx, ky - cy) > JR:
             a = math.atan2(ky - cy, kx - cx)
             kx, ky = cx + math.cos(a) * JR, cy + math.sin(a) * JR
-        pygame.draw.circle(cam, (255, 255, 255, 150), (int(kx), int(ky)), 40)
+        M = JR + 42
+        cam = self.__dict__.get("camada_joy")
+        if cam is None:
+            cam = self.camada_joy = pygame.Surface((M * 2, M * 2), pygame.SRCALPHA)
+        cam.fill((0, 0, 0, 0))
+        pygame.draw.circle(cam, (255, 255, 255, 40), (M, M), JR)
+        pygame.draw.circle(cam, (255, 255, 255, 110), (M, M), JR, 3)
+        pygame.draw.circle(cam, (255, 255, 255, 150), (M + int(kx) - int(cx), M + int(ky) - int(cy)), 40)
+        tela.blit(cam, (int(cx) - M, int(cy) - M))
         if not joy:
             self.texto("andar", (cx, cy + JR + 10), self.f_peq, (230, 230, 230), centro=True)
         for tecla, txt, bx, by in self.botoes_toque():
@@ -3708,18 +3765,16 @@ class Jogo:
             apertado = any((d["x"] - bx) ** 2 + (d["y"] - by) ** 2 < (rb_ + 4) ** 2 and d["papel"] == "botao"
                            for d in dedos.values())
             ligada_ = tecla == "mira" and self.__dict__.get("mira_toque")
-            pygame.draw.circle(cam, (50, 170, 80, 220) if ligada_ else (255, 220, 140, 150) if apertado else
-                               (20, 22, 28, 150), (bx, by), rb_)
-            pygame.draw.circle(cam, (255, 230, 170, 200), (bx, by), rb_, 2)
+            tela.blit(self.bolinha(rb_, (50, 170, 80, 220) if ligada_ else (255, 220, 140, 150) if apertado else
+                                   (20, 22, 28, 150), (255, 230, 170, 200)), (bx - rb_ - 1, by - rb_ - 1))
         tx_, ty_, tr_ = self.BOTAO_TIRO
         dt_ = next((d for d in dedos.values() if d["papel"] == "tiro"), None)
         if self.tem_botao_mira:
-            pygame.draw.circle(cam, (255, 110, 60, 230) if dt_ else (190, 40, 34, 190), (tx_, ty_), tr_)
-            pygame.draw.circle(cam, (255, 225, 190, 230), (tx_, ty_), tr_, 3)
+            tela.blit(self.bolinha(tr_, (255, 110, 60, 230) if dt_ else (190, 40, 34, 190), (255, 225, 190, 230), 3),
+                      (tx_ - tr_ - 1, ty_ - tr_ - 1))
             if dt_ and "ang" in dt_:  # bolinha mostra para que lado esta atirando
-                pygame.draw.circle(cam, (255, 245, 220, 240), (int(tx_ + math.cos(dt_["ang"]) * 36),
-                                                               int(ty_ + math.sin(dt_["ang"]) * 36)), 14)
-        tela.blit(cam, (0, 0))
+                tela.blit(self.bolinha(14, (255, 245, 220, 240)), (int(tx_ + math.cos(dt_["ang"]) * 36) - 15,
+                                                                   int(ty_ + math.sin(dt_["ang"]) * 36) - 15))
         if self.tem_botao_mira:
             self.texto("ATIRAR" if not ARMAS[ARMA_IDX[self.arma]]["melee"] else "BATER", (tx_, ty_ - 12), self.f_med,
                        (255, 250, 240), centro=True)
@@ -6283,10 +6338,18 @@ class Jogo:
         if self.tremor > 0.3:  # a tela treme nos tiros fortes e quando voce apanha
             camx += int(random.uniform(-self.tremor, self.tremor))
             camy += int(random.uniform(-self.tremor, self.tremor))
-        cx0 = camx // CHPX
-        cy0 = camy // CHPX
-        cx1 = (camx + W) // CHPX
-        cy1 = (camy + H) // CHPX
+        z_ = self.zoom()
+        self.clip_mundo = None
+        tela.set_clip(None)
+        rv = pygame.Rect(0, 0, W, H)
+        if z_ > 1.01:
+            rv = pygame.Rect((W - int(W / z_)) // 2, (H - int(H / z_)) // 2, int(W / z_), int(H / z_))
+            self.clip_mundo = rv
+            tela.set_clip(rv)
+        cx0 = (camx + rv.x) // CHPX
+        cy0 = (camy + rv.y) // CHPX
+        cx1 = (camx + rv.right) // CHPX
+        cy1 = (camy + rv.bottom) // CHPX
         # chao
         for cy in range(cy0, cy1 + 1):
             for cx in range(cx0, cx1 + 1):
@@ -6294,16 +6357,9 @@ class Jogo:
                     tela.blit(self.chunk_chao(cx, cy), (cx * CHPX - camx, cy * CHPX - camy))
                 else:
                     pygame.draw.rect(tela, (30, 60, 90), (cx * CHPX - camx, cy * CHPX - camy, CHPX, CHPX))
-        # adianta o desenho de um pedaco vizinho por quadro
-        for cy in range(cy0 - 1, cy1 + 2):
-            for cx in range(cx0 - 1, cx1 + 2):
-                if 0 <= cx < N // CH and 0 <= cy < N // CH and (cx, cy) not in self.cache_chao:
-                    self.chunk_chao(cx, cy)
-                    break
-            else:
-                continue
-            break
-        vis = pygame.Rect(camx - 80, camy - 80, W + 160, H + 160)
+        self.adiantar_mapa(cx0, cy0, cx1, cy1)
+        vis = pygame.Rect(camx + rv.x - 160, camy + rv.y - 160, rv.w + 320, rv.h + 320) if self.clip_mundo else \
+            pygame.Rect(camx - 80, camy - 80, W + 160, H + 160)
         for mt in getattr(m, "metros", ()):
             x0_, y0_, w_, h_ = mt["sala"]
             ret_ = pygame.Rect(x0_ * T, y0_ * T, w_ * T, h_ * T)
@@ -6611,7 +6667,10 @@ class Jogo:
             tela.fill(preto, (r_.right, 0, max(0, W - r_.right), H))
         # chuva
         if self.chuva and self.metro is None:
-            camada = pygame.Surface((W, H), pygame.SRCALPHA)
+            camada = self.__dict__.get("camada_chuva")
+            if camada is None:  # guardada: criar uma tela inteira nova todo quadro pesa
+                camada = self.camada_chuva = pygame.Surface((W, H), pygame.SRCALPHA)
+            camada.set_clip(self.clip_mundo)
             if self.estacao() == 2:  # NEVE
                 camada.fill((225, 232, 242, 46))
                 for g in self.gotas:
@@ -6625,12 +6684,16 @@ class Jogo:
         self.desenhar_luz(camx, camy, psx, psy)
         if self.heli is not None:  # o helicoptero voa acima de tudo, com as luzes acesas
             self.desenhar_heli(camx, camy)
-        z_ = self.zoom()
-        if z_ > 1.01:  # celular: chega a camera mais perto (o meio da tela fica maior)
-            w_, h_ = int(W / z_), int(H / z_)
-            perto = pygame.transform.scale(tela.subsurface(pygame.Rect((W - w_) // 2, (H - h_) // 2, w_, h_)), (W, H))
-            tela.blit(perto, (0, 0))
-        if not NAVEGADOR:  # a sombra das bordas pesa no navegador
+        if self.clip_mundo:  # celular: chega a camera mais perto (o meio da tela fica maior)
+            rz = self.clip_mundo
+            buf = self.__dict__.get("buf_zoom")
+            if buf is None or buf.get_size() != rz.size:
+                buf = self.buf_zoom = pygame.Surface(rz.size, 0, tela)
+            buf.blit(tela, (0, 0), rz)
+            self.clip_mundo = None
+            tela.set_clip(None)
+            pygame.transform.scale(buf, (W, H), tela)
+        if not NAVEGADOR and not self.toque:  # a sombra das bordas pesa no navegador
             tela.blit(self.vinheta, (0, 0))
         if self.dano_t > 0:
             self.vinheta_v.set_alpha(int(255 * self.dano_t / 0.45))
@@ -6755,11 +6818,12 @@ class Jogo:
                     sh = pygame.Surface(trem.get_size(), pygame.SRCALPHA)
                     sh.fill((0, 0, 0, 70))
                     self.__dict__["sombra_trem_" + el["dir"]] = sh
-                tela.set_clip(area.move(26, 34))  # sombra do trem no chao
+                cm_ = self.clip_mundo or tela.get_rect()
+                tela.set_clip(area.move(26, 34).clip(cm_))  # sombra do trem no chao
                 tela.blit(sh, (pos[0] + 26, pos[1] + 34))
-                tela.set_clip(area)  # o trem some no fim da linha
+                tela.set_clip(area.clip(cm_))  # o trem some no fim da linha
                 tela.blit(trem, pos)
-                tela.set_clip(None)
+                tela.set_clip(self.clip_mundo)
             if self.no_elevado == i:  # voce la em cima (por cima do trilho e do trem)
                 spr_j = self.__dict__.get("spr_jog_atual")
                 if spr_j is not None:
@@ -7046,12 +7110,16 @@ class Jogo:
         if esc <= 0.01:
             # leve tom quente no fim da tarde
             if 16.5 <= self.hora < 18:
-                t = pygame.Surface((W, H), pygame.SRCALPHA)
-                t.fill((255, 150, 60, int((self.hora - 16.5) / 1.5 * 30)))
+                t = self.__dict__.get("camada_tarde")
+                if t is None:
+                    t = self.camada_tarde = pygame.Surface((W, H))
+                    t.fill((255, 150, 60))
+                t.set_alpha(int((self.hora - 16.5) / 1.5 * 30))
                 self.tela.blit(t, (0, 0))
             return
         D = int(252 * esc)
         cor = (2, 4, 12) if esc > 0.6 else (24, 16, 34)
+        self.escuro.set_clip(self.__dict__.get("clip_mundo"))
         self.escuro.fill((cor[0], cor[1], cor[2], D))
         sub = pygame.BLEND_RGBA_SUB
         self.escuro.blit(self.luz_jog, (psx - 130, psy - 130), special_flags=sub)
