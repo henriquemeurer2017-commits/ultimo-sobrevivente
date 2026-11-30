@@ -2904,7 +2904,8 @@ class Jogo:
             obj["sede"] = min(100.0, obj.get("sede", 100) + 55)
             self.msg("O Thor bebeu a água.", (160, 210, 255))
         obj["au"] = 0.6
-        self.som("comer", 0.5)
+        if oque in ("comida", "agua"):
+            self.som("comer" if oque == "comida" else "beber", 0.6)
 
     def tela_menu_cao(self, dt):
         tc = self.teclas
@@ -3867,7 +3868,7 @@ class Jogo:
                 self.msg("Você está sem sede.")
                 return
             p.sede = min(100, p.sede + 38)
-            self.som("comer", 0.5)
+            self.som("beber", 0.8)
         elif item == "bandagem":
             if p.vida >= 100 and not p.sangrando:
                 self.msg("Sua vida está cheia.")
@@ -4321,7 +4322,7 @@ class Jogo:
         elif tipo == "agua":
             p.sede = 100
             self.msg("Você bebeu água do lago.", (160, 210, 255))
-            self.som("comer", 0.5)
+            self.som("beber", 0.8)
         elif tipo == "torre":
             if not self.__dict__.get("radio_consertado"):
                 self.inv["peca"] -= PECAS_RADIO

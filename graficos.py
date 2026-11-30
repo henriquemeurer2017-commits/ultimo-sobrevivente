@@ -1165,8 +1165,47 @@ def criar_sons():
                              * np.minimum(1, np.minimum(t, 2.5 - t) * 2.5), 0.5)
         t = t_(1.0)
         sons["fogo"] = fazer(passa_baixa(ruido(len(t)), 8) * (0.6 + 0.4 * np.abs(np.sin(2 * np.pi * 3 * t))), 0.12)
-        t = t_(1.2)
-        sons["comer"] = fazer(passa_baixa(ruido(len(t)), 3) * (np.sin(2 * np.pi * 4 * t) > 0.3), 0.2)
+        # COMER: 4 mordidas crocantes (estalinhos que vao ficando mais molhados) e um "glup" de engolir no fim
+        rc = np.random.default_rng(41)
+
+        def por(onda, pedaco, seg):
+            i = int(freq * seg)
+            fim = min(len(onda), i + len(pedaco))
+            onda[i:fim] += pedaco[:fim - i]
+
+        def engolir(grave=150, dur=0.16):
+            q = t_(dur)
+            tom = grave + 130 * np.sin(np.pi * q / dur) ** 2
+            return np.sin(2 * np.pi * np.cumsum(tom) / freq) * np.sin(np.pi * q / dur) ** 2
+
+        onda = np.zeros(int(freq * 1.55))
+        for k, quando in enumerate((0.0, 0.30, 0.59, 0.87)):
+            forca = 1.0 - 0.17 * k
+            for _ in range(16 - 2 * k):  # cada estalo e bem curtinho; varios juntos soam como comida quebrando
+                q = t_(0.022)
+                e_ = rc.uniform(-1, 1, len(q))
+                e_ = e_ - passa_baixa(e_, 2) if rc.random() < 0.55 - 0.1 * k else passa_baixa(e_, 1)
+                por(onda, e_ * np.exp(-q * rc.uniform(160, 330)) * forca * rc.uniform(0.3, 1.0),
+                    quando + abs(rc.normal(0, 0.045)))
+            q = t_(0.17)  # a boca mastigando, macia, por baixo
+            por(onda, passa_baixa(rc.uniform(-1, 1, len(q)), 5) * np.sin(np.pi * q / 0.17) ** 2 * 0.9, quando)
+        por(onda, engolir() * 0.75, 1.24)
+        sons["comer"] = fazer(passa_baixa(onda, 1), 0.42)
+        # BEBER: 4 goles ("glub"), a agua balancando na garrafa e um "ahh" de alivio no fim
+        onda = np.zeros(int(freq * 2.0))
+        for k, quando in enumerate((0.05, 0.36, 0.66, 0.97)):
+            por(onda, engolir(190 - 14 * k, 0.19), quando)
+            for d_, tom0 in ((0.02, 420), (0.085, 560)):  # bolhas de agua subindo
+                q = t_(0.06)
+                tom = (tom0 + 35 * k) * (1 + 6 * q)
+                por(onda, np.sin(2 * np.pi * np.cumsum(tom) / freq) * np.exp(-q * 55) * np.minimum(1, q * 300) * 0.32,
+                    quando + d_)
+            q = t_(0.2)
+            por(onda, passa_baixa(rc.uniform(-1, 1, len(q)), 4) * np.sin(np.pi * q / 0.2) ** 2 * 0.35, quando)
+        q = t_(0.6)
+        sopro = passa_baixa(rc.uniform(-1, 1, len(q)), 3) * (1 + 0.6 * np.sin(2 * np.pi * 720 * q))
+        por(onda, sopro * np.sin(np.pi * q / 0.6) ** 1.5 * 0.55, 1.32)
+        sons["beber"] = fazer(onda, 0.45)
         # helice: "tuc-tuc-tuc" grave e ritmado (5 batidas por segundo) + motor, em volta (repete sem emenda)
         t = t_(2.0)
         n = len(t)
